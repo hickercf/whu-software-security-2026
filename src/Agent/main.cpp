@@ -19,6 +19,8 @@
 #include "file_list_codec.h"
 #include "net_utils.h"
 #include "pipe_protocol.h"
+#include "proc_list_codec.h"
+#include "proc_manager.h"
 #include "protocol.h"
 #include "str_utils.h"
 
@@ -612,6 +614,356 @@ void HandleFileListCommand(SOCKET client_sock,
                     encoded.data(), static_cast<uint32_t>(encoded.size()));
 }
 
+void HandleFileDownloadCommand(SOCKET client_sock,
+                               uint32_t session_id,
+                               const sec::PacketHeader& hdr,
+                               const std::vector<uint8_t>& payload) {
+    const std::string raw_rel(payload.begin(), payload.end());
+    std::string norm_rel;
+    std::wstring full_target_path;
+    std::string resolve_err;
+    uint64_t req_root_ver = 0;
+
+    if (!g_file_browser.ResolveRelativeFile(raw_rel, norm_rel, full_target_path, resolve_err, &req_root_ver)) {
+        AppendAgentLog("session_id=" + std::to_string(session_id) +
+                       " | req_id=" + std::to_string(hdr.req_id) +
+                       " | 下载路径拒绝(" + raw_rel + "): " + resolve_err);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_DOWNLOAD_DATA, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, resolve_err);
+        return;
+    }
+
+    const std::string detail = "从实验根目录下载文件，相对路径=" + norm_rel +
+                               ", root_ver=" + std::to_string(req_root_ver);
+    sec::GuardResponse gresp = QueryGuard(session_id, hdr.req_id, sec::GUARD_OP_FILE_READ,
+                                          norm_rel, detail, req_root_ver);
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | root_ver=" + std::to_string(req_root_ver) +
+                                " | Guard拦截(" + sec::GuardDecisionToString(gresp.decision) + "): " +
+                                std::string(gresp.reason);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_DOWNLOAD_DATA, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+
+    const uint64_t cur_root_ver = g_file_browser.GetRootVersion();
+    if (cur_root_ver != req_root_ver) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | 实验根目录已变更(旧 root_ver=" + std::to_string(req_root_ver) +
+                                " -> 新 root_ver=" + std::to_string(cur_root_ver) + ")，旧下载请求已失效";
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_DOWNLOAD_DATA, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+
+    HANDLE hFile = CreateFileW(
+        full_target_path.c_str(),
+        GENERIC_READ,
+        FILE_SHARE_READ,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        DWORD err = GetLastError();
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | Guard已放行，但系统CreateFileW(读)失败, GetLastError=" + std::to_string(err);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_DOWNLOAD_DATA, hdr.req_id,
+                            sec::SEC_STATUS_ERROR, msg);
+        return;
+    }
+
+    LARGE_INTEGER file_size_li{};
+    if (!GetFileSizeEx(hFile, &file_size_li) || file_size_li.QuadPart < 0) {
+        DWORD err = GetLastError();
+        CloseHandle(hFile);
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | GetFileSizeEx失败, GetLastError=" + std::to_string(err);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_DOWNLOAD_DATA, hdr.req_id,
+                            sec::SEC_STATUS_ERROR, msg);
+        return;
+    }
+
+    const uint64_t total_size = static_cast<uint64_t>(file_size_li.QuadPart);
+    constexpr size_t CHUNK_SIZE = 65536;
+    std::vector<uint8_t> read_buf(CHUNK_SIZE);
+    uint64_t offset = 0;
+
+    do {
+        DWORD to_read = 0;
+        DWORD bytes_read = 0;
+        if (total_size > offset) {
+            const uint64_t remain = total_size - offset;
+            to_read = static_cast<DWORD>(remain > CHUNK_SIZE ? CHUNK_SIZE : remain);
+            if (!ReadFile(hFile, read_buf.data(), to_read, &bytes_read, nullptr)) {
+                DWORD err = GetLastError();
+                CloseHandle(hFile);
+                const std::string msg = "session_id=" + std::to_string(session_id) +
+                                        " | req_id=" + std::to_string(hdr.req_id) +
+                                        " | ReadFile失败, GetLastError=" + std::to_string(err);
+                AppendAgentLog(msg);
+                sec::SendTextPacket(client_sock, sec::CMD_FILE_DOWNLOAD_DATA, hdr.req_id,
+                                    sec::SEC_STATUS_ERROR, msg);
+                return;
+            }
+        }
+
+        const uint8_t is_eof = (offset + bytes_read >= total_size || (to_read > 0 && bytes_read == 0)) ? 1 : 0;
+
+        sec::FileChunkHeader ch{};
+        ch.total_size = total_size;
+        ch.offset     = offset;
+        ch.data_len   = bytes_read;
+        ch.is_eof     = is_eof;
+
+        std::vector<uint8_t> frame(sizeof(ch) + bytes_read);
+        std::memcpy(frame.data(), &ch, sizeof(ch));
+        if (bytes_read > 0) {
+            std::memcpy(frame.data() + sizeof(ch), read_buf.data(), bytes_read);
+        }
+
+        if (!sec::SendPacket(client_sock, sec::CMD_FILE_DOWNLOAD_DATA, hdr.req_id, sec::SEC_STATUS_OK,
+                             frame.data(), static_cast<uint32_t>(frame.size()))) {
+            CloseHandle(hFile);
+            return;
+        }
+
+        offset += bytes_read;
+        if (is_eof) break;
+    } while (offset < total_size);
+
+    CloseHandle(hFile);
+    AppendAgentLog("session_id=" + std::to_string(session_id) +
+                   " | req_id=" + std::to_string(hdr.req_id) +
+                   " | 文件下载完成: " + norm_rel + " (" + std::to_string(total_size) + " 字节)");
+}
+
+void HandleFileExecCommand(SOCKET client_sock,
+                           uint32_t session_id,
+                           const sec::PacketHeader& hdr,
+                           const std::vector<uint8_t>& payload) {
+    const std::string raw_rel(payload.begin(), payload.end());
+    std::string norm_rel;
+    std::wstring full_target_path;
+    std::string resolve_err;
+    uint64_t req_root_ver = 0;
+
+    if (!g_file_browser.ResolveRelativeFile(raw_rel, norm_rel, full_target_path, resolve_err, &req_root_ver)) {
+        AppendAgentLog("session_id=" + std::to_string(session_id) +
+                       " | req_id=" + std::to_string(hdr.req_id) +
+                       " | 执行文件拒绝(" + raw_rel + "): " + resolve_err);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_EXEC_RESP, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, resolve_err);
+        return;
+    }
+
+    const std::string detail = "执行实验根目录内文件，相对路径=" + norm_rel +
+                               ", root_ver=" + std::to_string(req_root_ver);
+    sec::GuardResponse gresp = QueryGuard(session_id, hdr.req_id, sec::GUARD_OP_FILE_EXEC,
+                                          norm_rel, detail, req_root_ver);
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | root_ver=" + std::to_string(req_root_ver) +
+                                " | Guard拦截(" + sec::GuardDecisionToString(gresp.decision) + "): " +
+                                std::string(gresp.reason);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_EXEC_RESP, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+
+    const uint64_t cur_root_ver = g_file_browser.GetRootVersion();
+    if (cur_root_ver != req_root_ver) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | 实验根目录已变更(旧 root_ver=" + std::to_string(req_root_ver) +
+                                " -> 新 root_ver=" + std::to_string(cur_root_ver) + ")，旧执行请求已失效";
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_EXEC_RESP, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+
+    uint32_t new_pid = 0;
+    DWORD win_err = ERROR_SUCCESS;
+    if (!sec::ProcessManager::ExecuteFile(full_target_path, new_pid, win_err)) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | Guard已放行，但CreateProcessW失败, GetLastError=" + std::to_string(win_err);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_EXEC_RESP, hdr.req_id,
+                            sec::SEC_STATUS_ERROR, msg);
+        return;
+    }
+
+    const std::string msg = "session_id=" + std::to_string(session_id) +
+                            " | req_id=" + std::to_string(hdr.req_id) +
+                            " | 已执行文件: " + norm_rel + " | 新进程 PID=" + std::to_string(new_pid);
+    AppendAgentLog(msg);
+    sec::SendTextPacket(client_sock, sec::CMD_FILE_EXEC_RESP, hdr.req_id, sec::SEC_STATUS_OK, msg);
+}
+
+void HandleProcListCommand(SOCKET client_sock,
+                           uint32_t session_id,
+                           const sec::PacketHeader& hdr) {
+    sec::GuardResponse gresp = QueryGuard(session_id, hdr.req_id, sec::GUARD_OP_PROC_LIST,
+                                          "SystemProcessList", "枚举当前系统活动进程列表");
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | Guard拦截(" + sec::GuardDecisionToString(gresp.decision) + "): " +
+                                std::string(gresp.reason);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_LIST_RESP, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+
+    sec::ProcListData proc_data{};
+    proc_data.generated_utc_filetime = sec::GetCurrentUtcFileTimeU64();
+    DWORD win_err = ERROR_SUCCESS;
+    if (!sec::ProcessManager::EnumerateProcesses(proc_data.items, win_err)) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | Guard已放行，但枚举进程快照失败, GetLastError=" + std::to_string(win_err);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_LIST_RESP, hdr.req_id,
+                            sec::SEC_STATUS_ERROR, msg);
+        return;
+    }
+
+    std::vector<uint8_t> encoded;
+    std::string encode_err;
+    if (!sec::EncodeProcList(proc_data, encoded, sec::PROTO_MAX_PAYLOAD, &encode_err)) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | " + encode_err;
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_LIST_RESP, hdr.req_id,
+                            sec::SEC_STATUS_ERROR, msg);
+        return;
+    }
+
+    AppendAgentLog("session_id=" + std::to_string(session_id) +
+                   " | req_id=" + std::to_string(hdr.req_id) +
+                   " | 进程列表枚举成功 (进程数=" + std::to_string(proc_data.items.size()) + ")");
+    sec::SendPacket(client_sock, sec::CMD_PROC_LIST_RESP, hdr.req_id, sec::SEC_STATUS_OK,
+                    encoded.data(), static_cast<uint32_t>(encoded.size()));
+}
+
+void HandleProcStartCommand(SOCKET client_sock,
+                            uint32_t session_id,
+                            const sec::PacketHeader& hdr,
+                            const std::vector<uint8_t>& payload) {
+    const std::string cmdline(payload.begin(), payload.end());
+    if (cmdline.empty()) {
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_START_RESP, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, "启动命令行不能为空");
+        return;
+    }
+
+    sec::GuardResponse gresp = QueryGuard(session_id, hdr.req_id, sec::GUARD_OP_PROC_START,
+                                          cmdline, "远程启动新进程");
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | Guard拦截(" + sec::GuardDecisionToString(gresp.decision) + "): " +
+                                std::string(gresp.reason);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_START_RESP, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+
+    uint32_t new_pid = 0;
+    DWORD win_err = ERROR_SUCCESS;
+    if (!sec::ProcessManager::StartProcess(cmdline, new_pid, win_err)) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | Guard已放行，但CreateProcessW启动失败, GetLastError=" + std::to_string(win_err);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_START_RESP, hdr.req_id,
+                            sec::SEC_STATUS_ERROR, msg);
+        return;
+    }
+
+    const std::string msg = "session_id=" + std::to_string(session_id) +
+                            " | req_id=" + std::to_string(hdr.req_id) +
+                            " | 进程启动成功 | PID=" + std::to_string(new_pid) +
+                            " | 命令=" + cmdline;
+    AppendAgentLog(msg);
+    sec::SendTextPacket(client_sock, sec::CMD_PROC_START_RESP, hdr.req_id, sec::SEC_STATUS_OK, msg);
+}
+
+void HandleProcKillCommand(SOCKET client_sock,
+                           uint32_t session_id,
+                           const sec::PacketHeader& hdr,
+                           const std::vector<uint8_t>& payload) {
+    if (payload.size() != sizeof(sec::ProcKillReqPayload)) {
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, "结束进程载荷长度非法（需 4 字节 PID）");
+        return;
+    }
+
+    sec::ProcKillReqPayload req{};
+    std::memcpy(&req, payload.data(), sizeof(req));
+
+    std::string reject_reason;
+    if (!sec::ProcessManager::IsKillablePid(req.pid, reject_reason)) {
+        AppendAgentLog("session_id=" + std::to_string(session_id) +
+                       " | req_id=" + std::to_string(hdr.req_id) +
+                       " | 结束进程参数拒绝: " + reject_reason);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, reject_reason);
+        return;
+    }
+
+    const std::string proc_name = sec::ProcessManager::LookupProcessNameByPid(req.pid);
+    const std::string target_desc = "PID=" + std::to_string(req.pid) +
+                                    (proc_name.empty() ? " (未找到或已退出)" : (" (" + proc_name + ")"));
+
+    sec::GuardResponse gresp = QueryGuard(session_id, hdr.req_id, sec::GUARD_OP_PROC_KILL,
+                                          target_desc, "远程结束指定目标进程");
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | Guard拦截(" + sec::GuardDecisionToString(gresp.decision) + "): " +
+                                std::string(gresp.reason);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+
+    DWORD win_err = ERROR_SUCCESS;
+    if (!sec::ProcessManager::TerminateProcessByPid(req.pid, win_err)) {
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+                                " | req_id=" + std::to_string(hdr.req_id) +
+                                " | Guard已放行，但TerminateProcess失败 (" + target_desc +
+                                "), GetLastError=" + std::to_string(win_err);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id,
+                            sec::SEC_STATUS_ERROR, msg);
+        return;
+    }
+
+    const std::string msg = "session_id=" + std::to_string(session_id) +
+                            " | req_id=" + std::to_string(hdr.req_id) +
+                            " | 目标进程已结束: " + target_desc;
+    AppendAgentLog(msg);
+    sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id, sec::SEC_STATUS_OK, msg);
+}
+
 void HandleClientSession(SOCKET client_sock) {
     uint32_t session_id = 0;
     std::string remote_ip = "未知";
@@ -742,6 +1094,26 @@ void HandleClientSession(SOCKET client_sock) {
             }
             if (hdr.cmd == sec::CMD_FILE_LIST_REQ) {
                 HandleFileListCommand(client_sock, session_id, hdr, payload);
+                continue;
+            }
+            if (hdr.cmd == sec::CMD_FILE_DOWNLOAD_REQ) {
+                HandleFileDownloadCommand(client_sock, session_id, hdr, payload);
+                continue;
+            }
+            if (hdr.cmd == sec::CMD_FILE_EXEC_REQ) {
+                HandleFileExecCommand(client_sock, session_id, hdr, payload);
+                continue;
+            }
+            if (hdr.cmd == sec::CMD_PROC_LIST_REQ) {
+                HandleProcListCommand(client_sock, session_id, hdr);
+                continue;
+            }
+            if (hdr.cmd == sec::CMD_PROC_START_REQ) {
+                HandleProcStartCommand(client_sock, session_id, hdr, payload);
+                continue;
+            }
+            if (hdr.cmd == sec::CMD_PROC_KILL_REQ) {
+                HandleProcKillCommand(client_sock, session_id, hdr, payload);
                 continue;
             }
             sec::SendTextPacket(client_sock, hdr.cmd, hdr.req_id, sec::SEC_STATUS_INVALID_PARAM,

@@ -273,6 +273,117 @@ bool ExperimentFileBrowser::ResolveRelativeDir(const std::string& raw_rel,
     return true;
 }
 
+bool ExperimentFileBrowser::ResolveRelativeFile(const std::string& raw_rel,
+                                                std::string& normalized_rel,
+                                                std::wstring& full_target_path,
+                                                std::string& err,
+                                                uint64_t* out_root_version) const {
+    std::wstring root_disp;
+    std::wstring root_canon;
+    uint64_t snap_ver = 0;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        root_disp  = root_display_;
+        root_canon = root_canonical_;
+        snap_ver   = root_version_;
+    }
+
+    if (out_root_version) {
+        *out_root_version = snap_ver;
+    }
+
+    if (root_canon.empty()) {
+        err = "被管理端尚未选定实验根目录";
+        return false;
+    }
+
+    std::vector<std::string> segments;
+    if (!SplitAndValidateRelativeSegments(raw_rel, segments, err)) {
+        return false;
+    }
+    if (segments.empty()) {
+        err = "目标文件路径不能指向实验根目录本身";
+        return false;
+    }
+
+    std::wstring current_path = root_disp;
+    std::string  norm_acc;
+
+    for (size_t idx = 0; idx < segments.size(); ++idx) {
+        const auto& seg = segments[idx];
+        const bool is_last = (idx + 1 == segments.size());
+        const std::wstring wide_seg = Utf8ToWide(seg);
+        if (wide_seg.empty()) {
+            err = "路径包含无效 UTF-8 编码";
+            return false;
+        }
+        if (current_path.back() != L'\\') {
+            current_path.push_back(L'\\');
+        }
+        current_path += wide_seg;
+
+        DWORD attrs = GetFileAttributesW(current_path.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES) {
+            DWORD e = GetLastError();
+            err = "目标文件或父目录不存在 (" + seg + "), GetLastError=" + std::to_string(e);
+            return false;
+        }
+        if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            err = "禁止穿透符号链接或目录联接点 (" + seg + ")";
+            return false;
+        }
+        if (!is_last) {
+            if ((attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                err = "中间路径不是目录 (" + seg + ")";
+                return false;
+            }
+        } else {
+            if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                err = "目标路径是目录而非普通文件 (" + seg + ")";
+                return false;
+            }
+        }
+
+        if (!norm_acc.empty()) norm_acc.push_back('/');
+        norm_acc += seg;
+    }
+
+    // 纵深校验：通过文件句柄验证最终内核规范路径位于实验根目录内
+    HANDLE hFile = CreateFileW(
+        current_path.c_str(),
+        FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        err = "无法打开目标文件属性句柄，GetLastError=" + std::to_string(GetLastError());
+        return false;
+    }
+    DWORD needed = GetFinalPathNameByHandleW(hFile, nullptr, 0, FILE_NAME_NORMALIZED);
+    std::wstring target_canon;
+    if (needed > 0) {
+        target_canon.resize(needed, L'\0');
+        DWORD written = GetFinalPathNameByHandleW(hFile, target_canon.data(), needed, FILE_NAME_NORMALIZED);
+        if (written > 0 && written < needed) {
+            target_canon.resize(written);
+        } else {
+            target_canon.clear();
+        }
+    }
+    CloseHandle(hFile);
+
+    if (target_canon.empty() || !IsSubPathOrEqualI(target_canon, root_canon)) {
+        err = "目标文件越界，已阻止访问实验根目录之外的位置";
+        return false;
+    }
+
+    normalized_rel   = std::move(norm_acc);
+    full_target_path = std::move(current_path);
+    return true;
+}
+
 bool ExperimentFileBrowser::EnumerateDirEntries(const std::wstring& full_target_path,
                                                 std::vector<FileListItem>& out_items,
                                                 DWORD& out_win32_err) const {

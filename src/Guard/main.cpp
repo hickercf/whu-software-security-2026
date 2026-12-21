@@ -274,6 +274,12 @@ bool WriteExactPipe(HANDLE hPipe, const void* buf, DWORD len) {
     return true;
 }
 
+bool IsRootScopedOp(uint32_t op_type) {
+    return op_type == sec::GUARD_OP_FILE_LIST ||
+           op_type == sec::GUARD_OP_FILE_READ ||
+           op_type == sec::GUARD_OP_FILE_EXEC;
+}
+
 sec::GuardResponse HandleGuardRequest(const sec::GuardRequest& req) {
     sec::GuardResponse resp{};
     resp.magic        = sec::GUARD_PIPE_MAGIC;
@@ -305,7 +311,7 @@ sec::GuardResponse HandleGuardRequest(const sec::GuardRequest& req) {
                 if (g_active_prompt &&
                     g_active_prompt->req.pid == req.pid &&
                     g_active_prompt->req.session_id == req.session_id &&
-                    g_active_prompt->req.op_type == sec::GUARD_OP_FILE_LIST &&
+                    IsRootScopedOp(g_active_prompt->req.op_type) &&
                     g_active_prompt->req.root_version < req.root_version) {
                     prompt_to_cancel = g_active_prompt;
                 }
@@ -339,11 +345,11 @@ sec::GuardResponse HandleGuardRequest(const sec::GuardRequest& req) {
         return resp;
     }
 
-    const uint64_t rule_root_ver = (req.op_type == sec::GUARD_OP_FILE_LIST) ? req.root_version : 0ULL;
+    const uint64_t rule_root_ver = IsRootScopedOp(req.op_type) ? req.root_version : 0ULL;
     const AllowRuleKey rule_key{req.pid, req.session_id, req.op_type, rule_root_ver};
     {
         std::lock_guard<std::mutex> lk(g_state_mtx);
-        if (req.op_type == sec::GUARD_OP_FILE_LIST) {
+        if (IsRootScopedOp(req.op_type)) {
             auto it_ver = g_latest_root_ver.find(ps_key);
             if (it_ver != g_latest_root_ver.end() && it_ver->second > req.root_version) {
                 resp.decision = sec::GUARD_DECISION_STALE_ROOT;
@@ -392,7 +398,7 @@ sec::GuardResponse HandleGuardRequest(const sec::GuardRequest& req) {
     bool became_stale = false;
     {
         std::lock_guard<std::mutex> lk(g_state_mtx);
-        if (req.op_type == sec::GUARD_OP_FILE_LIST) {
+        if (IsRootScopedOp(req.op_type)) {
             auto it_ver = g_latest_root_ver.find(ps_key);
             if (it_ver != g_latest_root_ver.end() && it_ver->second > req.root_version) {
                 became_stale = true;

@@ -15,6 +15,8 @@
 
 #include "file_browser.h"
 #include "file_list_codec.h"
+#include "proc_list_codec.h"
+#include "proc_manager.h"
 #include "str_utils.h"
 
 namespace fs = std::filesystem;
@@ -223,7 +225,80 @@ void TestRootVersionTracking() {
     assert(browser.ResolveRelativeDir("subB", norm_rel, full_dir, err, &ver2));
     assert(ver2 == 2 && ver2 > ver1);
 
+    // 验证 ResolveRelativeFile（下载/执行沙箱）
+    WriteBytesFile(rootB / L"subB" / L"测试.txt", "HELLO_P0");
+    std::wstring file_full;
+    uint64_t fver = 0;
+    assert(browser.ResolveRelativeFile("subB/测试.txt", norm_rel, file_full, err, &fver));
+    assert(norm_rel == "subB/测试.txt" && fver == 2);
+    assert(!browser.ResolveRelativeFile("subB", norm_rel, file_full, err, &fver)); // 目录不可当普通文件
+    assert(!browser.ResolveRelativeFile(".", norm_rel, file_full, err, &fver));
+    assert(!browser.ResolveRelativeFile("../rootA/subA", norm_rel, file_full, err, &fver));
+
     fs::remove_all(base, ec);
+}
+
+void TestProcessControlAndCodec() {
+    std::cout << "[Test 5] 验证 P0 进程列表编解码上限、枚举、启动、结束与保护 PID 校验...\n";
+
+    // 1. ProcList 编解码与超限保护
+    sec::ProcListData src{};
+    src.generated_utc_filetime = sec::GetCurrentUtcFileTimeU64();
+    src.items.push_back({100, 4, "demo.exe", "C:\\demo\\demo.exe"});
+    src.items.push_back({200, 100, "中文进程.exe", ""});
+
+    std::vector<uint8_t> encoded;
+    std::string err;
+    assert(sec::EncodeProcList(src, encoded, sec::PROTO_MAX_PAYLOAD, &err));
+    assert(!encoded.empty());
+
+    std::vector<uint8_t> over_buf{9, 9};
+    assert(!sec::EncodeProcList(src, over_buf, static_cast<uint32_t>(encoded.size() - 1), &err));
+    assert(over_buf.empty());
+
+    sec::ProcListData decoded{};
+    assert(sec::DecodeProcList(encoded, decoded, &err));
+    assert(decoded.items.size() == 2);
+    assert(decoded.items[1].pid == 200 && decoded.items[1].name == "中文进程.exe");
+
+    std::vector<uint8_t> truncated = encoded;
+    truncated.pop_back();
+    assert(!sec::DecodeProcList(truncated, decoded, &err));
+
+    // 2. 保护 PID 校验（禁止结束 0、4 及自身 PID）
+    std::string reject_reason;
+    assert(!sec::ProcessManager::IsKillablePid(0, reject_reason));
+    assert(!sec::ProcessManager::IsKillablePid(4, reject_reason));
+    assert(!sec::ProcessManager::IsKillablePid(GetCurrentProcessId(), reject_reason));
+
+    // 3. 枚举当前系统进程并确认包含自身 PID
+    std::vector<sec::ProcListItem> procs;
+    DWORD win_err = 0;
+    assert(sec::ProcessManager::EnumerateProcesses(procs, win_err));
+    assert(!procs.empty());
+    bool found_self = false;
+    const uint32_t self_pid = GetCurrentProcessId();
+    for (const auto& p : procs) {
+        if (p.pid == self_pid) {
+            found_self = true;
+            break;
+        }
+    }
+    assert(found_self);
+
+    // 4. 启动安全测试子进程 -> 校验存活 -> TerminateProcess 结束 -> 校验退出
+    uint32_t child_pid = 0;
+    assert(sec::ProcessManager::StartProcess("cmd.exe /c ping -n 30 127.0.0.1 >nul", child_pid, win_err));
+    assert(child_pid != 0 && child_pid != self_pid);
+    assert(!sec::ProcessManager::LookupProcessNameByPid(child_pid).empty());
+
+    assert(sec::ProcessManager::TerminateProcessByPid(child_pid, win_err));
+    HANDLE hCheck = OpenProcess(SYNCHRONIZE, FALSE, child_pid);
+    if (hCheck) {
+        DWORD wait_res = WaitForSingleObject(hCheck, 2000);
+        CloseHandle(hCheck);
+        assert(wait_res == WAIT_OBJECT_0);
+    }
 }
 
 } // namespace
@@ -234,6 +309,7 @@ int main() {
     TestExperimentBrowserAndJunctionGuard();
     TestAtomicReplacePreservesOriginalOnFailure();
     TestRootVersionTracking();
-    std::cout << "[ALL PASSED] P0 文件管理目录浏览、根版本绑定与原子替换单测全部通过。\n";
+    TestProcessControlAndCodec();
+    std::cout << "[ALL PASSED] P0 文件管理与进程控制全部单测通过。\n";
     return 0;
 }

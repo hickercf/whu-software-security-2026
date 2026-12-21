@@ -16,6 +16,7 @@
 
 #include "file_list_codec.h"
 #include "net_utils.h"
+#include "proc_list_codec.h"
 #include "protocol.h"
 #include "str_utils.h"
 
@@ -188,10 +189,244 @@ bool ListRemoteDirectory(SOCKET sock,
     return true;
 }
 
+bool DownloadFileFromAgent(SOCKET sock,
+                           uint32_t& next_req_id,
+                           const std::string& remote_rel_path,
+                           const std::string& local_save_path) {
+    const uint32_t req_id = ++next_req_id;
+    std::cout << "[管理端] 发起文件下载请求 | req_id=" << req_id
+              << " | 远程=" << remote_rel_path
+              << " -> 本地=" << local_save_path << "\n";
+
+    if (!sec::SendTextPacket(sock, sec::CMD_FILE_DOWNLOAD_REQ, req_id, sec::SEC_STATUS_OK, remote_rel_path)) {
+        std::cout << "[错误] 发送下载请求失败（连接可能已断开）\n";
+        return false;
+    }
+
+    const std::wstring wide_target = sec::Utf8ToWide(local_save_path);
+    const std::wstring wide_tmp    = wide_target + L".sec_dl_tmp_" +
+                                     std::to_wstring(GetCurrentProcessId()) + L"_" +
+                                     std::to_wstring(req_id);
+    HANDLE hTmp = INVALID_HANDLE_VALUE;
+    uint64_t expected_offset = 0;
+    uint64_t expected_total  = 0;
+    bool got_first = false;
+
+    auto cleanup_tmp = [&]() {
+        if (hTmp != INVALID_HANDLE_VALUE) {
+            CloseHandle(hTmp);
+            hTmp = INVALID_HANDLE_VALUE;
+        }
+        DeleteFileW(wide_tmp.c_str());
+    };
+
+    while (true) {
+        sec::PacketHeader rhdr{};
+        std::vector<uint8_t> rpayload;
+        if (!RecvExpectedResponse(sock, sec::CMD_FILE_DOWNLOAD_DATA, req_id, rhdr, rpayload)) {
+            cleanup_tmp();
+            std::cout << "[错误] 接收下载数据包失败（连接断开或协议错位），已清理临时文件\n";
+            return false;
+        }
+
+        if (rhdr.status != sec::SEC_STATUS_OK) {
+            cleanup_tmp();
+            std::string err_msg(rpayload.begin(), rpayload.end());
+            std::cout << "[回执-失败/拒绝] req_id=" << rhdr.req_id
+                      << " | 状态=" << sec::StatusToString(rhdr.status)
+                      << " (" << rhdr.status << ") | 原因=" << err_msg << "\n";
+            return false;
+        }
+
+        if (rpayload.size() < sizeof(sec::FileChunkHeader)) {
+            cleanup_tmp();
+            std::cout << "[错误] 下载分片头长度不足\n";
+            return false;
+        }
+
+        sec::FileChunkHeader ch{};
+        std::memcpy(&ch, rpayload.data(), sizeof(ch));
+        if (sizeof(ch) + ch.data_len != rpayload.size()) {
+            cleanup_tmp();
+            std::cout << "[错误] 下载分片数据长度与包长不一致\n";
+            return false;
+        }
+
+        if (!got_first) {
+            got_first      = true;
+            expected_total = ch.total_size;
+            hTmp = CreateFileW(wide_tmp.c_str(), GENERIC_WRITE, 0, nullptr,
+                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (hTmp == INVALID_HANDLE_VALUE) {
+                DWORD err = GetLastError();
+                std::cout << "[错误] 无法创建本地临时文件, GetLastError=" << err << "\n";
+                // 继续把剩余分片消费完以保持流同步
+                if (ch.is_eof) return false;
+                while (true) {
+                    sec::PacketHeader drain_hdr{};
+                    std::vector<uint8_t> drain_payload;
+                    if (!RecvExpectedResponse(sock, sec::CMD_FILE_DOWNLOAD_DATA, req_id, drain_hdr, drain_payload)) break;
+                    if (drain_hdr.status != sec::SEC_STATUS_OK || drain_payload.size() < sizeof(sec::FileChunkHeader)) break;
+                    sec::FileChunkHeader dch{};
+                    std::memcpy(&dch, drain_payload.data(), sizeof(dch));
+                    if (dch.is_eof) break;
+                }
+                return false;
+            }
+        }
+
+        if (ch.offset != expected_offset || ch.total_size != expected_total) {
+            cleanup_tmp();
+            std::cout << "[错误] 下载分片偏移或总长不连续\n";
+            return false;
+        }
+
+        if (ch.data_len > 0) {
+            DWORD written = 0;
+            if (!WriteFile(hTmp, rpayload.data() + sizeof(ch), ch.data_len, &written, nullptr) || written != ch.data_len) {
+                cleanup_tmp();
+                std::cout << "[错误] 写入本地临时文件失败, GetLastError=" << GetLastError() << "\n";
+                return false;
+            }
+        }
+        expected_offset += ch.data_len;
+
+        if (ch.is_eof) {
+            if (expected_offset != expected_total) {
+                cleanup_tmp();
+                std::cout << "[错误] 下载总字节数不符 (" << expected_offset << " != " << expected_total << ")\n";
+                return false;
+            }
+            FlushFileBuffers(hTmp);
+            CloseHandle(hTmp);
+            hTmp = INVALID_HANDLE_VALUE;
+            if (!MoveFileExW(wide_tmp.c_str(), wide_target.c_str(),
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                DeleteFileW(wide_tmp.c_str());
+                std::cout << "[错误] 本地原子替换保存失败, GetLastError=" << GetLastError() << "\n";
+                return false;
+            }
+            std::cout << "[回执-成功] req_id=" << rhdr.req_id
+                      << " | 状态=0 | 文件下载完成: " << local_save_path
+                      << " (" << expected_total << " 字节)\n";
+            return true;
+        }
+    }
+}
+
+bool ExecRemoteFile(SOCKET sock, uint32_t& next_req_id, const std::string& remote_rel_path) {
+    const uint32_t req_id = ++next_req_id;
+    std::cout << "[管理端] 发起远程执行文件请求 | req_id=" << req_id
+              << " | 远程文件=" << remote_rel_path << "\n";
+    if (!sec::SendTextPacket(sock, sec::CMD_FILE_EXEC_REQ, req_id, sec::SEC_STATUS_OK, remote_rel_path)) {
+        std::cout << "[错误] 发送执行请求失败\n";
+        return false;
+    }
+    sec::PacketHeader rhdr{};
+    std::vector<uint8_t> rpayload;
+    if (!RecvExpectedResponse(sock, sec::CMD_FILE_EXEC_RESP, req_id, rhdr, rpayload)) {
+        std::cout << "[错误] 未收到匹配的执行文件回执\n";
+        return false;
+    }
+    std::string msg(rpayload.begin(), rpayload.end());
+    std::cout << "[回执] req_id=" << rhdr.req_id
+              << " | 状态=" << sec::StatusToString(rhdr.status)
+              << " (" << rhdr.status << ") | 详情=" << msg << "\n";
+    return rhdr.status == sec::SEC_STATUS_OK;
+}
+
+bool ListRemoteProcesses(SOCKET sock, uint32_t& next_req_id) {
+    const uint32_t req_id = ++next_req_id;
+    std::cout << "[管理端] 发起进程列表查询 | req_id=" << req_id << "\n";
+    if (!sec::SendPacket(sock, sec::CMD_PROC_LIST_REQ, req_id, sec::SEC_STATUS_OK)) {
+        std::cout << "[错误] 发送进程查询请求失败\n";
+        return false;
+    }
+    sec::PacketHeader rhdr{};
+    std::vector<uint8_t> rpayload;
+    if (!RecvExpectedResponse(sock, sec::CMD_PROC_LIST_RESP, req_id, rhdr, rpayload)) {
+        std::cout << "[错误] 未收到匹配的进程列表回执\n";
+        return false;
+    }
+    if (rhdr.status != sec::SEC_STATUS_OK) {
+        std::string msg(rpayload.begin(), rpayload.end());
+        std::cout << "[回执-失败/拒绝] req_id=" << rhdr.req_id
+                  << " | 状态=" << sec::StatusToString(rhdr.status)
+                  << " (" << rhdr.status << ") | 原因=" << msg << "\n";
+        return false;
+    }
+    sec::ProcListData pdata{};
+    std::string decode_err;
+    if (!sec::DecodeProcList(rpayload, pdata, &decode_err)) {
+        std::cout << "[错误] 进程列表解码失败: " << decode_err << "\n";
+        return false;
+    }
+    std::cout << "[回执-成功] req_id=" << rhdr.req_id
+              << " | 状态=0 | 进程总数=" << pdata.items.size()
+              << " | 快照时间(UTC)=" << sec::FormatFileTimeUtc(pdata.generated_utc_filetime) << "\n";
+    std::cout << "  PID      | PPID     | 进程名                        | 镜像路径\n";
+    std::cout << "  ---------+----------+-------------------------------+------------------------------\n";
+    for (const auto& it : pdata.items) {
+        char buf[64]{};
+        std::snprintf(buf, sizeof(buf), "  %-8u | %-8u | %-29.29s | ",
+                      it.pid, it.parent_pid, it.name.c_str());
+        std::cout << buf << (it.image_path.empty() ? "—" : it.image_path) << "\n";
+    }
+    return true;
+}
+
+bool StartRemoteProcess(SOCKET sock, uint32_t& next_req_id, const std::string& cmdline) {
+    const uint32_t req_id = ++next_req_id;
+    std::cout << "[管理端] 发起启动进程请求 | req_id=" << req_id
+              << " | 命令行=" << cmdline << "\n";
+    if (!sec::SendTextPacket(sock, sec::CMD_PROC_START_REQ, req_id, sec::SEC_STATUS_OK, cmdline)) {
+        std::cout << "[错误] 发送启动进程请求失败\n";
+        return false;
+    }
+    sec::PacketHeader rhdr{};
+    std::vector<uint8_t> rpayload;
+    if (!RecvExpectedResponse(sock, sec::CMD_PROC_START_RESP, req_id, rhdr, rpayload)) {
+        std::cout << "[错误] 未收到匹配的启动进程回执\n";
+        return false;
+    }
+    std::string msg(rpayload.begin(), rpayload.end());
+    std::cout << "[回执] req_id=" << rhdr.req_id
+              << " | 状态=" << sec::StatusToString(rhdr.status)
+              << " (" << rhdr.status << ") | 详情=" << msg << "\n";
+    return rhdr.status == sec::SEC_STATUS_OK;
+}
+
+bool KillRemoteProcess(SOCKET sock, uint32_t& next_req_id, uint32_t pid) {
+    const uint32_t req_id = ++next_req_id;
+    std::cout << "[管理端] 发起结束进程请求 | req_id=" << req_id
+              << " | 目标 PID=" << pid << "\n";
+    sec::ProcKillReqPayload req{pid};
+    if (!sec::SendPacket(sock, sec::CMD_PROC_KILL_REQ, req_id, sec::SEC_STATUS_OK, &req, sizeof(req))) {
+        std::cout << "[错误] 发送结束进程请求失败\n";
+        return false;
+    }
+    sec::PacketHeader rhdr{};
+    std::vector<uint8_t> rpayload;
+    if (!RecvExpectedResponse(sock, sec::CMD_PROC_KILL_RESP, req_id, rhdr, rpayload)) {
+        std::cout << "[错误] 未收到匹配的结束进程回执\n";
+        return false;
+    }
+    std::string msg(rpayload.begin(), rpayload.end());
+    std::cout << "[回执] req_id=" << rhdr.req_id
+              << " | 状态=" << sec::StatusToString(rhdr.status)
+              << " (" << rhdr.status << ") | 详情=" << msg << "\n";
+    return rhdr.status == sec::SEC_STATUS_OK;
+}
+
 void PrintUsage() {
-    std::cout << "\n可用命令:\n"
+    std::cout << "\n可用命令 (P0 文件管理 + 进程控制):\n"
               << "  ls [相对目录]                      -- 浏览实验根目录或子目录一层（默认 \".\"）\n"
-              << "  upload <本地源文件> <远程目标路径>   -- 上传并覆盖指定目标文件 (需用双引号包裹含空格路径)\n"
+              << "  upload <本地源文件> <远程目标路径>   -- 上传并覆盖指定目标文件\n"
+              << "  download <远程相对路径> <本地路径>   -- 从实验根目录下载文件并原子保存\n"
+              << "  exec <远程相对可执行路径>           -- 执行实验根目录内的可执行文件\n"
+              << "  ps                                 -- 获取被管理端当前进程列表\n"
+              << "  pstart <命令行>                    -- 在被管理端启动新进程 (如 pstart notepad.exe)\n"
+              << "  pkill <PID>                        -- 结束被管理端指定 PID 进程\n"
               << "  ping                               -- 发送心跳检查会话状态\n"
               << "  disconnect                         -- 主动断开当前管理会话\n"
               << "  help                               -- 显示帮助\n";
@@ -351,6 +586,39 @@ int main(int argc, char** argv) {
                 continue;
             }
             UploadFileToAgent(sock, next_req_id, args[1], args[2]);
+        } else if (cmd == "download") {
+            if (args.size() < 3) {
+                std::cout << "用法: download <远程相对路径> <本地保存路径>\n";
+                continue;
+            }
+            DownloadFileFromAgent(sock, next_req_id, args[1], args[2]);
+        } else if (cmd == "exec") {
+            if (args.size() < 2) {
+                std::cout << "用法: exec <远程相对可执行路径>\n";
+                continue;
+            }
+            ExecRemoteFile(sock, next_req_id, args[1]);
+        } else if (cmd == "ps") {
+            ListRemoteProcesses(sock, next_req_id);
+        } else if (cmd == "pstart") {
+            const size_t sp = line.find_first_of(" \t");
+            if (sp == std::string::npos || line.find_first_not_of(" \t", sp) == std::string::npos) {
+                std::cout << "用法: pstart <命令行>\n";
+                continue;
+            }
+            const std::string cmdline = line.substr(line.find_first_not_of(" \t", sp));
+            StartRemoteProcess(sock, next_req_id, cmdline);
+        } else if (cmd == "pkill") {
+            if (args.size() < 2) {
+                std::cout << "用法: pkill <PID>\n";
+                continue;
+            }
+            const long long pid_val = std::atoll(args[1].c_str());
+            if (pid_val < 0 || pid_val > 0xFFFFFFFFLL) {
+                std::cout << "[错误] PID 数值非法\n";
+                continue;
+            }
+            KillRemoteProcess(sock, next_req_id, static_cast<uint32_t>(pid_val));
         } else {
             std::cout << "[提示] 未知命令: " << cmd << "（输入 help 查看可用命令）\n";
         }

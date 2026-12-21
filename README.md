@@ -4,7 +4,7 @@
 
 ---
 
-## 一、项目结构
+## 一、项目结构与当前进度（P0 核心功能已全量实现并编通）
 
 ```text
 .
@@ -12,12 +12,14 @@
 │   ├── 项目策划书.md
 │   └── 实施方案.md
 ├── src/
-│   ├── Common/            # 共享通信协议 (protocol.h)、网络封装、Guard 管道协议、编解码
+│   ├── Common/            # 共享通信协议 (protocol.h)、网络封装、Guard 管道协议、目录/进程编解码
 │   ├── Agent/             # 被管理端 (Win32 GUI, TCP Server, 默认隔离监听 127.0.0.1:9527)
-│   ├── Guard/             # 防护/监测软件 (Win32 GUI, 命名管道同步裁决与审计日志)
-│   ├── Controller/        # 管理端 CLI (TCP Client, 适合脚本化联调与回归验收)
-│   └── ControllerGui/     # 管理端 Win32 GUI (目录浏览与会话状态展示)
-├── tests/                 # 组件级与边界单元测试
+│   │                      #   - file_browser: 实验根目录沙箱、防链接穿透、root_version 绑定
+│   │                      #   - proc_manager: 进程快照枚举、启动与安全结束进程
+│   ├── Guard/             # 防护/监测软件 (Win32 GUI, 并发命名管道同步裁决、30s超时拒绝、审计日志)
+│   ├── Controller/        # 管理端 CLI (ls/upload/download/exec/ps/pstart/pkill/ping/disconnect)
+│   └── ControllerGui/     # 管理端 Win32 GUI (文件管理 + 进程控制双视图，断连自动清空视图)
+├── tests/                 # 组件级与边界单元测试 (test_p0_file_mgmt.cpp)
 ├── build/validation/      # 各阶段实机验收记录、原始日志与界面截图
 └── build.bat              # Visual Studio 2022 x64 (/W4 /WX) 一键构建脚本
 ```

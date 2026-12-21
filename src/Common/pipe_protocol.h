@@ -22,10 +22,13 @@ constexpr wchar_t GUARD_PIPE_NAME[] = L"\\\\.\\pipe\\SecGuardPipe";
 constexpr uint32_t GUARD_PIPE_MAGIC = 0x47524431; // "GRD1"
 
 enum GuardOpType : uint32_t {
-    GUARD_OP_FILE_WRITE   = 1,   // 文件创建/写入/覆盖（P0 首轮闭环验证）
+    GUARD_OP_FILE_WRITE   = 1,   // 文件创建/写入/覆盖
     GUARD_OP_FILE_EXEC    = 2,   // 远程执行文件
     GUARD_OP_PROC_KILL    = 3,   // 结束进程
     GUARD_OP_FILE_LIST    = 4,   // 目录浏览（列出实验目录直接子项）
+    GUARD_OP_FILE_READ    = 5,   // 文件下载/读取
+    GUARD_OP_PROC_LIST    = 6,   // 枚举进程列表
+    GUARD_OP_PROC_START   = 7,   // 启动新进程
     GUARD_OP_SESSION_END  = 100, // 会话断开通知：撤销该 (pid, session_id) 的全部临时放行
     GUARD_OP_ROOT_CHANGED = 101, // 实验根目录变更通知：撤销该 (pid, session_id) 的旧根授权
 };
@@ -81,6 +84,9 @@ inline const char* GuardOpToString(uint32_t op_type) {
         case GUARD_OP_FILE_EXEC:    return "执行文件";
         case GUARD_OP_PROC_KILL:    return "结束进程";
         case GUARD_OP_FILE_LIST:    return "目录浏览";
+        case GUARD_OP_FILE_READ:    return "文件下载/读取";
+        case GUARD_OP_PROC_LIST:    return "枚举进程列表";
+        case GUARD_OP_PROC_START:   return "启动新进程";
         case GUARD_OP_SESSION_END:  return "会话结束撤销授权";
         case GUARD_OP_ROOT_CHANGED: return "实验根目录变更撤销授权";
         default:                    return "未知操作";

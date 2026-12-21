@@ -39,6 +39,13 @@ public:
                             std::string& err,
                             uint64_t* out_root_version = nullptr) const;
 
+    // 解析并校验实验根目录内的普通文件（用于文件下载与远程执行），禁止越界与符号链接穿透
+    bool ResolveRelativeFile(const std::string& raw_rel,
+                             std::string& normalized_rel,
+                             std::wstring& full_target_path,
+                             std::string& err,
+                             uint64_t* out_root_version = nullptr) const;
+
     // 仅枚举目标目录的直接子项（单层），并支持测试注入受控枚举失败
     bool EnumerateDirEntries(const std::wstring& full_target_path,
                              std::vector<FileListItem>& out_items,

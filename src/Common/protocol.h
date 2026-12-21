@@ -133,6 +133,25 @@ struct FileUploadHeader {
     uint8_t  is_eof;        // 1 表示上传完成
 };
 
+// 进程列表响应头（后跟 entry_count 条 ProcListEntryHeader + name + path）
+struct ProcListRespHeader {
+    uint32_t entry_count;            // 进程总数
+    uint64_t generated_utc_filetime; // 快照生成时间 (Windows UTC FILETIME)
+};
+
+// 单条进程信息定长头（后跟 name_len 字节 UTF-8 进程名 + path_len 字节 UTF-8 完整镜像路径）
+struct ProcListEntryHeader {
+    uint32_t pid;                    // 进程 ID
+    uint32_t parent_pid;             // 父进程 ID
+    uint16_t name_len;               // 进程名 UTF-8 字节数
+    uint16_t path_len;               // 镜像路径 UTF-8 字节数（无权限获取时为 0）
+};
+
+// 结束进程请求载荷
+struct ProcKillReqPayload {
+    uint32_t pid;                    // 待结束的目标进程 PID
+};
+
 // 屏幕流控制载荷
 struct ScreenStreamCtrlPayload {
     uint8_t  enable;        // 1=开启实时屏幕流，0=关闭
