@@ -1,0 +1,6 @@
+[2026-12-01 23:18:34] Guard 命名管道服务已启动: \\.\pipe\SecGuardPipe (超时策略=90s, Fail-Closed)
+[2026-12-01 23:27:32] ALLOW | session_id=1 | req_id=2 | pid=30544 | op=目录浏览 | decision=允许放行 | target=.
+[2026-12-01 23:30:29] DENY | session_id=1 | req_id=3 | pid=30544 | op=目录浏览 | decision=Guard用户拒绝 | target=子目录
+[2026-12-01 23:31:47] ALLOW | session_id=1 | req_id=13 | pid=30544 | op=目录浏览 | decision=允许放行 | target=空目录
+[2026-12-01 23:32:12] ALLOW(CACHED) | session_id=1 | req_id=14 | pid=30544 | op=目录浏览 | target=.
+[2026-12-01 23:32:26] ALLOW(CACHED) | session_id=1 | req_id=15 | pid=30544 | op=目录浏览 | target=子目录

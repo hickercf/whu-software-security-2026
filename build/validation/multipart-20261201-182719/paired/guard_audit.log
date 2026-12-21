@@ -1,0 +1,4 @@
+[2026-12-01 18:31:45] Guard 命名管道服务已启动: \\.\pipe\SecGuardPipe (超时策略=120s, Fail-Closed)
+[2026-12-01 18:32:42] DENY | session_id=1 | req_id=2 | pid=14816 | op=文件写入/覆盖 | decision=Guard用户拒绝 | target=target.bin
+[2026-12-01 18:32:48] ALLOW | session_id=1 | req_id=4 | pid=14816 | op=文件写入/覆盖 | decision=允许放行 | target=target.bin
+[2026-12-01 18:32:48] SESSION_END | pid=14816 | session_id=1 | removed_rules=1

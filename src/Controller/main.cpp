@@ -1,0 +1,361 @@
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "file_list_codec.h"
+#include "net_utils.h"
+#include "protocol.h"
+#include "str_utils.h"
+
+#pragma comment(lib, "ws2_32.lib")
+
+namespace {
+
+// 接收并严格校验响应的指令类型与 req_id，防止多分片或异步消息错位串包
+bool RecvExpectedResponse(SOCKET sock,
+                          uint16_t expected_cmd,
+                          uint32_t expected_req_id,
+                          sec::PacketHeader& out_hdr,
+                          std::vector<uint8_t>& out_payload) {
+    if (!sec::RecvPacket(sock, out_hdr, out_payload)) {
+        return false;
+    }
+    if (out_hdr.cmd != expected_cmd || out_hdr.req_id != expected_req_id) {
+        std::cout << "[协议错位] 期望 cmd=0x" << std::hex << expected_cmd
+                  << " req_id=" << std::dec << expected_req_id
+                  << "，实际收到 cmd=0x" << std::hex << out_hdr.cmd
+                  << " req_id=" << std::dec << out_hdr.req_id << "\n";
+        return false;
+    }
+    return true;
+}
+
+bool UploadFileToAgent(SOCKET sock,
+                       uint32_t& next_req_id,
+                       const std::string& local_path,
+                       const std::string& remote_path) {
+    std::ifstream ifs(sec::Utf8ToWide(local_path), std::ios::binary | std::ios::ate);
+    if (!ifs) {
+        std::cout << "[错误] 无法打开本地源文件: " << local_path << "\n";
+        return false;
+    }
+
+    const uint64_t total_size = static_cast<uint64_t>(ifs.tellg());
+    ifs.seekg(0, std::ios::beg);
+
+    const uint32_t req_id = ++next_req_id;
+    std::cout << "[管理端] 发起文件上传/覆盖请求 | req_id=" << req_id
+              << " | 本地=" << local_path
+              << " -> 远程=" << remote_path
+              << " (" << total_size << " 字节)\n";
+
+    constexpr size_t CHUNK_SIZE = 65536;
+    std::vector<uint8_t> buf(CHUNK_SIZE);
+    uint64_t offset = 0;
+
+    // 按协议约定：发送完整分片流直至 is_eof=1，由 Agent 返回唯一一条最终回执
+    do {
+        size_t to_read = 0;
+        if (total_size > offset) {
+            uint64_t remain = total_size - offset;
+            to_read = static_cast<size_t>(remain > CHUNK_SIZE ? CHUNK_SIZE : remain);
+            ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(to_read));
+        }
+
+        const uint8_t is_eof = (offset + to_read >= total_size) ? 1 : 0;
+
+        sec::FileUploadHeader u_hdr{};
+        u_hdr.total_size = total_size;
+        u_hdr.offset     = offset;
+        u_hdr.path_len   = static_cast<uint16_t>(remote_path.size());
+        u_hdr.data_len   = static_cast<uint32_t>(to_read);
+        u_hdr.is_eof     = is_eof;
+
+        std::vector<uint8_t> payload(sizeof(u_hdr) + remote_path.size() + to_read);
+        std::memcpy(payload.data(), &u_hdr, sizeof(u_hdr));
+        std::memcpy(payload.data() + sizeof(u_hdr), remote_path.data(), remote_path.size());
+        if (to_read > 0) {
+            std::memcpy(payload.data() + sizeof(u_hdr) + remote_path.size(), buf.data(), to_read);
+        }
+
+        if (!sec::SendPacket(sock, sec::CMD_FILE_UPLOAD_DATA, req_id, sec::SEC_STATUS_OK,
+                             payload.data(), static_cast<uint32_t>(payload.size()))) {
+            std::cout << "[错误] 发送上传数据包失败（连接可能已断开）\n";
+            return false;
+        }
+
+        offset += to_read;
+    } while (offset < total_size);
+
+    sec::PacketHeader resp_hdr{};
+    std::vector<uint8_t> resp_payload;
+    if (!RecvExpectedResponse(sock, sec::CMD_FILE_UPLOAD_RESP, req_id, resp_hdr, resp_payload)) {
+        std::cout << "[错误] 未收到匹配的被管理端上传回执（连接可能已断开或协议错位）\n";
+        return false;
+    }
+
+    std::string msg(resp_payload.begin(), resp_payload.end());
+    std::cout << "[回执] req_id=" << resp_hdr.req_id
+              << " | 状态=" << sec::StatusToString(resp_hdr.status)
+              << " (" << resp_hdr.status << ") | 详情=" << msg << "\n";
+    return resp_hdr.status == sec::SEC_STATUS_OK;
+}
+
+struct DirectoryViewCache {
+    bool              has_data = false;
+    sec::FileListData data;
+};
+
+bool ListRemoteDirectory(SOCKET sock,
+                         uint32_t& next_req_id,
+                         const std::string& rel_dir,
+                         DirectoryViewCache& cache) {
+    const uint32_t req_id = ++next_req_id;
+    std::cout << "[管理端] 发起目录浏览请求 | req_id=" << req_id
+              << " | 相对目录=" << rel_dir << "\n";
+
+    if (!sec::SendTextPacket(sock, sec::CMD_FILE_LIST_REQ, req_id, sec::SEC_STATUS_OK, rel_dir)) {
+        std::cout << "[错误] 发送目录浏览请求失败（连接可能已断开）\n";
+        return false;
+    }
+
+    sec::PacketHeader resp_hdr{};
+    std::vector<uint8_t> resp_payload;
+    if (!RecvExpectedResponse(sock, sec::CMD_FILE_LIST_RESP, req_id, resp_hdr, resp_payload)) {
+        std::cout << "[错误] 未收到匹配的目录浏览回执（连接可能已断开或协议错位）\n";
+        return false;
+    }
+
+    if (resp_hdr.status != sec::SEC_STATUS_OK) {
+        std::string err_msg(resp_payload.begin(), resp_payload.end());
+        std::cout << "[回执-失败/拒绝] req_id=" << resp_hdr.req_id
+                  << " | 请求目录=" << rel_dir
+                  << " | 状态=" << sec::StatusToString(resp_hdr.status)
+                  << " (" << resp_hdr.status << ")"
+                  << " | 原因=" << err_msg << "\n";
+        if (cache.has_data) {
+            std::cout << "[保留提示] 当前界面仍保留上次成功结果: 原目录=" << cache.data.rel_dir
+                      << " | 上次更新时间(UTC)=" << sec::FormatFileTimeUtc(cache.data.generated_utc_filetime)
+                      << " | 条目数=" << cache.data.items.size() << "\n";
+        }
+        return false;
+    }
+
+    sec::FileListData parsed{};
+    std::string decode_err;
+    if (!sec::DecodeFileList(resp_payload, parsed, &decode_err)) {
+        std::cout << "[错误] 目录列表解码失败: " << decode_err << "（未更新当前视图）\n";
+        return false;
+    }
+
+    cache.has_data = true;
+    cache.data     = std::move(parsed);
+
+    std::cout << "[回执-成功] req_id=" << resp_hdr.req_id
+              << " | 状态=0 | 当前目录=" << cache.data.rel_dir
+              << " | 条目数=" << cache.data.items.size()
+              << " | 更新时间(UTC)=" << sec::FormatFileTimeUtc(cache.data.generated_utc_filetime) << "\n";
+
+    if (cache.data.items.empty()) {
+        std::cout << "  (空目录：查询成功，0 条目)\n";
+        return true;
+    }
+
+    std::cout << "  类型  | 大小(字节)   | 修改时间(UTC)            | 名称\n";
+    std::cout << "  ------+--------------+--------------------------+------------------------------\n";
+    for (const auto& item : cache.data.items) {
+        std::string size_str = (item.entry_type == sec::FILE_ENTRY_FILE)
+            ? std::to_string(item.size_bytes)
+            : "—";
+        std::cout << "  " << sec::EntryTypeToString(item.entry_type)
+                  << "  | " << size_str;
+        if (size_str.size() < 12) std::cout << std::string(12 - size_str.size(), ' ');
+        std::cout << " | " << sec::FormatFileTimeUtc(item.mtime_filetime)
+                  << " | " << item.name << "\n";
+    }
+    return true;
+}
+
+void PrintUsage() {
+    std::cout << "\n可用命令:\n"
+              << "  ls [相对目录]                      -- 浏览实验根目录或子目录一层（默认 \".\"）\n"
+              << "  upload <本地源文件> <远程目标路径>   -- 上传并覆盖指定目标文件 (需用双引号包裹含空格路径)\n"
+              << "  ping                               -- 发送心跳检查会话状态\n"
+              << "  disconnect                         -- 主动断开当前管理会话\n"
+              << "  help                               -- 显示帮助\n";
+}
+
+bool SplitArgs(const std::string& line, std::vector<std::string>& out) {
+    out.clear();
+    std::string cur;
+    bool in_quote = false;
+    for (char ch : line) {
+        if (ch == '"') {
+            in_quote = !in_quote;
+        } else if ((ch == ' ' || ch == '\t') && !in_quote) {
+            if (!cur.empty()) {
+                out.push_back(cur);
+                cur.clear();
+            }
+        } else {
+            cur.push_back(ch);
+        }
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return !in_quote;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+
+    sec::WinsockGuard wsa_guard;
+    if (!wsa_guard.IsOk()) {
+        std::cerr << "Winsock 初始化失败\n";
+        return 1;
+    }
+
+    std::string target_ip   = "127.0.0.1";
+    uint16_t    target_port = sec::DEFAULT_AGENT_PORT;
+    std::string op_name     = "组员A-Controller";
+    std::string note        = "阶段1三端最小闭环演示：文件覆盖与防护裁决测试";
+
+    for (int i = 1; i + 1 < argc; ++i) {
+        std::string key = argv[i];
+        if (key == "--ip") target_ip = argv[++i];
+        else if (key == "--port") target_port = static_cast<uint16_t>(std::atoi(argv[++i]));
+        else if (key == "--name") op_name = argv[++i];
+        else if (key == "--note") note = argv[++i];
+    }
+
+    std::cout << "=== 软件安全大作业 - Controller 管理端 (Stage 1) ===\n";
+    std::cout << "目标被管理端: " << target_ip << ":" << target_port << "\n";
+    std::cout << "正在发起正向 TCP 连接...\n";
+
+    SOCKET sock = sec::ConnectToHost(target_ip, target_port);
+    if (sock == INVALID_SOCKET) {
+        std::cerr << "[错误] 连接失败，请确认 Agent 已启动并监听 " << target_ip << ":" << target_port << "\n";
+        return 1;
+    }
+
+    uint32_t next_req_id = 0;
+    sec::AuthReqPayload auth_req{};
+    std::snprintf(auth_req.operator_name, sizeof(auth_req.operator_name), "%s", op_name.c_str());
+    std::snprintf(auth_req.note, sizeof(auth_req.note), "%s", note.c_str());
+
+    const uint32_t auth_req_id = ++next_req_id;
+    if (!sec::SendPacket(sock, sec::CMD_AUTH_REQ, auth_req_id, sec::SEC_STATUS_OK, &auth_req, sizeof(auth_req))) {
+        std::cerr << "[错误] 发送授权请求失败\n";
+        sec::SafeCloseSocket(sock);
+        return 1;
+    }
+
+    bool authorized = false;
+    while (true) {
+        sec::PacketHeader hdr{};
+        std::vector<uint8_t> payload;
+        if (!sec::RecvPacket(sock, hdr, payload)) {
+            std::cout << "[提示] 连接已关闭\n";
+            sec::SafeCloseSocket(sock);
+            return 1;
+        }
+        if (hdr.cmd != sec::CMD_AUTH_RESP) continue;
+
+        sec::AuthRespPayload resp{};
+        if (payload.size() >= sizeof(resp)) {
+            std::memcpy(&resp, payload.data(), sizeof(resp));
+            resp.host_name[sizeof(resp.host_name) - 1] = '\0';
+            resp.message[sizeof(resp.message) - 1]     = '\0';
+        }
+
+        std::cout << "[授权响应] req_id=" << hdr.req_id
+                  << " | 状态=" << sec::StatusToString(hdr.status)
+                  << " (" << hdr.status << ") | 主机=" << resp.host_name
+                  << " | 说明=" << resp.message << "\n";
+
+        if (hdr.status == sec::SEC_STATUS_PENDING) {
+            std::cout << ">>> 提示：请在被管理端弹窗上点击【允许】或【拒绝】（此时关闭本窗口可测试等待期断连关窗）...\n";
+            continue;
+        }
+        if (hdr.status == sec::SEC_STATUS_OK) {
+            authorized = true;
+            break;
+        }
+        std::cout << "[中止] 未获得被管理端授权，会话结束。\n";
+        sec::SafeCloseSocket(sock);
+        return 1;
+    }
+
+    if (!authorized) {
+        sec::SafeCloseSocket(sock);
+        return 1;
+    }
+
+    std::cout << "\n>>> 已进入【正被管理】会话！输入 help 查看命令。\n";
+    PrintUsage();
+
+    DirectoryViewCache dir_cache{};
+    std::string line;
+    while (true) {
+        std::cout << "\ncontroller> ";
+        if (!std::getline(std::cin, line)) break;
+        if (line.empty()) continue;
+
+        std::vector<std::string> args;
+        if (!SplitArgs(line, args)) {
+            std::cout << "[错误] 引号未闭合\n";
+            continue;
+        }
+        if (args.empty()) continue;
+
+        const std::string& cmd = args[0];
+        if (cmd == "help") {
+            PrintUsage();
+        } else if (cmd == "disconnect" || cmd == "quit" || cmd == "exit") {
+            sec::SendPacket(sock, sec::CMD_DISCONNECT, ++next_req_id, sec::SEC_STATUS_OK);
+            std::cout << "[管理端] 已发送 CMD_DISCONNECT 并断开连接。\n";
+            break;
+        } else if (cmd == "ping") {
+            const uint32_t rid = ++next_req_id;
+            if (!sec::SendPacket(sock, sec::CMD_HEARTBEAT, rid, sec::SEC_STATUS_OK)) {
+                std::cout << "[错误] 发送心跳失败，连接可能已被被管理端断开。\n";
+                break;
+            }
+            sec::PacketHeader rhdr{};
+            std::vector<uint8_t> rpayload;
+            if (!RecvExpectedResponse(sock, sec::CMD_HEARTBEAT, rid, rhdr, rpayload)) {
+                std::cout << "[提示] 会话已被对方关闭或响应错位。\n";
+                break;
+            }
+            std::cout << "[心跳] req_id=" << rhdr.req_id << " | 状态=" << sec::StatusToString(rhdr.status) << "\n";
+        } else if (cmd == "ls") {
+            const std::string rel_dir = (args.size() >= 2) ? args[1] : ".";
+            ListRemoteDirectory(sock, next_req_id, rel_dir, dir_cache);
+        } else if (cmd == "upload") {
+            if (args.size() < 3) {
+                std::cout << "用法: upload <本地源文件> <远程目标路径>\n";
+                continue;
+            }
+            UploadFileToAgent(sock, next_req_id, args[1], args[2]);
+        } else {
+            std::cout << "[提示] 未知命令: " << cmd << "（输入 help 查看可用命令）\n";
+        }
+    }
+
+    sec::SafeCloseSocket(sock);
+    return 0;
+}

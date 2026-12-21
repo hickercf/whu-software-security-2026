@@ -1,0 +1,28 @@
+# 编译输出与中间产物
+/bin/
+/build/*
+!/build/validation/
+*.obj
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.lib
+*.exp
+*.ipdb
+*.iobj
+
+# Visual Studio / 编辑器临时文件
+.vs/
+*.user
+*.suo
+*.sln.docstates
+*.VC.db
+*.VC.opendb
+x64/
+Debug/
+Release/
+
+# 根目录运行时日志与临时测试数据（保留 build/validation/ 下的验收日志）
+/*.log
+/testdata/

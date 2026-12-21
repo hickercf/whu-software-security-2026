@@ -1,0 +1,13 @@
+root | 子目录 | 目录 | — | 2026-12-01 15:18:06.341Z
+root | 空目录 | 目录 | — | 2026-12-01 15:18:06.330Z
+root | 课程 说明.txt | 文件 | 5 | 2026-12-01 15:18:06.337Z
+root | 零字节.txt | 文件 | 0 | 2026-12-01 15:18:06.339Z
+root | count=4 | exact match
+child | 标记.bin | 文件 | 3 | 2026-12-01 15:18:06.341Z
+child | count=1 | exact match
+denied | 子目录 | 目录 | — | 2026-12-01 15:18:06.341Z
+denied | 空目录 | 目录 | — | 2026-12-01 15:18:06.330Z
+denied | 课程 说明.txt | 文件 | 5 | 2026-12-01 15:18:06.337Z
+denied | 零字节.txt | 文件 | 0 | 2026-12-01 15:18:06.339Z
+denied | count=4 | exact match
+empty | count=0 | exact match

@@ -1,0 +1,3 @@
+codec exact_bytes=16777216, plus_one=rejected, truncated=discarded
+junction created=yes, listed_as_link=yes, navigation=rejected
+production EOF branch: declared=4, accumulated=2, original=preserved, temp=removed (component only)

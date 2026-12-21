@@ -1,0 +1,32 @@
+Window: "软件安全大作业 - Controller 管理端 GUI (P0 实验目录浏览)", App: ControllerGui.exe.
+	0 window (窗口) 软件安全大作业 - Controller 管理端 GUI (P0 实验目录浏览) Secondary Actions: Raise
+		1 text (文本) 目标 IP:
+		2 text field (编辑) (disabled, settable, string) 目标 IP: Value: 127.0.0.1 ID: 5001
+		3 text (文本) 端口:
+		4 text field (编辑) (disabled, settable, string) 端口: Value: 9527 ID: 5002
+		5 text (文本) 操作员:
+		6 text field (编辑) (disabled, settable, string) 操作员: Value: 组员A-ControllerGui ID: 5003
+		7 button (按钮) (disabled) 发起连接 ID: 5005
+		8 button (按钮) 断开会话 ID: 5006
+		9 text (文本) 请求说明:
+		10 text field (编辑) (disabled, settable, string) 请求说明: Value: P0 实验目录浏览与文件管理验收 ID: 5004
+		11 text (文本) 会话状态: 已送达，等待被管理端确认 | 主机=枫的天选 | 请求已送达被管理端，等待用户确认 (session_id=1) ID: 5007
+		12 text (文本) 相对目录:
+		13 text field (编辑) (disabled, settable, string) 相对目录: Value: . ID: 5010
+		14 button (按钮) (disabled) 浏览目录 ID: 5011
+		15 button (按钮) (disabled) 返回上级 ID: 5012
+		16 button (按钮) (disabled) 心跳 ping ID: 5013
+		17 text (文本) 本次请求回执: 暂无请求 ID: 5020
+		18 text (文本) 当前列表所属目录: (尚未加载) | 条目数: 0 ID: 5021
+		19 list (列表) 当前列表所属目录: (尚未加载) | 条目数: 0 ID: 5022
+			20 header (标头) ID: Header
+				21 header item (标头项目) 名称
+				22 header item (标头项目) 类型
+				23 header item (标头项目) 大小 (字节)
+				24 header item (标头项目) 修改时间 (UTC)
+		25 title bar (标题栏) (settable, string) Value: 软件安全大作业 - Controller 管理端 GUI (P0 实验目录浏览)
+			26 menu bar (菜单栏) 系统 ID: MenuBar
+				27 menu item (菜单项目) 系统
+			28 button (按钮) 最小化
+			29 button (按钮) (disabled) 最大化
+			30 button (按钮) 关闭

@@ -1,0 +1,2 @@
+production session cleanup: 3 of 5 bytes staged, original preserved, temporary file removed
+production EOF commit: target replaced with abcde, temporary file gone (in-process component checks)

@@ -1,0 +1,35 @@
+﻿阶段一三端联调实测记录
+2026-12-01  ·  Windows x64  ·  本机回环 127.0.0.1:9527
+
+构建和范围
+在独立临时目录运行项目原有 build.bat，MSVC x64 /W4 /WX 编译三个程序成功。测试结束时，8 个源码文件及构建脚本的 SHA-256 均与项目内对应文件相同。全程通过实际 Controller 发起文件请求，由 Agent 在写入前向 Guard 询问裁决。首个 Guard 使用默认 30 秒超时。测试 Guard 退出后，在同一 Agent 会话内重启 Guard，将人工操作窗口延长到 90 秒。
+
+文件及 SHA-256
+A   26 字节   0477F42A16FC5B8019059F248FE17515D551A7F095BF6073BECF29024B8EC233
+B   21 字节   FB7F567CB9DA64AEF9FEF2616CF419F565D3C5EC38D594522CFD93FC908E13C0
+目标 testdata/target.txt 初始为 A。源 testdata/source.txt 为 B，另一份源 testdata/other.txt 为 A。下表的前、后值表示两次请求之间对实际目标文件计算的哈希。每次用来判断拒绝的源文件都与操作前的目标内容不同。
+
+授权与断连
+会话 1   Controller 收到 req_id=1 的 PENDING(1) 后收到 OK(0)。Agent 记录“正被管理”及两端 IP、端口。Controller 正常断开。
+会话 2   Controller 在确认期间退出。Agent 记录旧确认窗作废并回到监听，Guard 收到 SESSION_END。
+会话 3   重连先收到 PENDING(1)，再次获准后才进入管理状态。以下文件请求均属于会话 3。
+
+文件覆盖、裁决和副作用
+请求号  候选内容  目标操作前→后  管理端状态  实测结果
+2       B         A → B          0           Guard 放行，目标与源相同
+3       A         B → A          0           Guard 放行，目标与源相同
+4       B         A → A          3           Guard 默认倒计时结束，审计原因为等待超时
+5       B         A → A          3           已关闭本轮 Guard 并确认管道消失，Agent 返回防护端不可用
+6       B         A → B          0           重启 Guard 后放行
+7       A         B → B          3           人工拒绝，Guard 和 Agent 均记录本次拒绝的原因
+8       A         B → A          0           对第 7 号请求的同一对源文件、目标文件再次操作，放行后目标与源相同
+9       B         A → B          0           Guard 日志为 ALLOW(CACHED)，命中本次会话临时规则
+10      B         目标不存在      6           请求写入 testdata/missing-parent/unused.txt。Guard 记录 ALLOW(CACHED)，系统因父目录不存在而返回 GetLastError=3，目标文件仍不存在
+
+断开后撤销授权
+断开前在 Guard 窗口读到当前临时放行规则数为 1。Controller 发送 disconnect 后，同一窗口的规则数变为 0。Guard 记录 session_id=3、removed_rules=1。单独在隔离的测试进程中验证清理函数，指定进程和会话的 2 条模拟规则被移除，其他进程或会话的 2 条规则均保留，重复清理结果一致。
+
+证据文件
+agent_runtime.log 与 guard_audit.log 为本轮原始运行日志。controller-auth.log 为会话 1 的原始控制台输出。上表的管理端状态取自会话 3 的交互式终端回执，前后哈希来自 Get-FileHash。请求 5 发生时 Guard 已退出，对应证据来自 Agent、Controller 和文件哈希。
+
+此次覆盖两个单分片测试文件。多分片传输和后续独立行为监测的验收另行记录。
