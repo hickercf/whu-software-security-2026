@@ -17,6 +17,10 @@
 
 #include "file_browser.h"
 #include "file_list_codec.h"
+#include "guard_bridge.h"
+#include "mod_keylog.h"
+#include "mod_screen.h"
+#include "mod_v2_native.h"
 #include "net_utils.h"
 #include "pipe_protocol.h"
 #include "proc_list_codec.h"
@@ -86,6 +90,11 @@ uint16_t           g_listen_port  = sec::DEFAULT_AGENT_PORT;
 std::wstring       g_init_root_dir;
 sec::ExperimentFileBrowser g_file_browser;
 std::atomic<bool>  g_running{true};
+sec::ScreenStreamer g_screen_streamer;
+sec::Keylogger     g_keylogger;
+unsigned           g_agent_version = 1; // 1=Win32/GDI/低级钩子，2=ntdll/DXGI/RawInput
+bool               g_test_auto_consent = false; // 仅供隔离环境的自动化验收
+bool               g_keylog_poll_fallback = false; // 无法使用硬件原始输入的自动化环境
 
 std::mutex         g_session_mtx;
 AgentState         g_state        = AgentState::LISTENING;
@@ -99,6 +108,7 @@ uint16_t           g_local_port   = 0;
 ConsentContext*    g_active_consent = nullptr;
 
 void AppendAgentLog(const std::string& msg) {
+    sec::guard_bridge::ScopedBypass bypass_guard_hooks;
     const std::string line = "[" + sec::CurrentTimestamp() + "] " + msg;
     {
         std::ofstream ofs("agent_runtime.log", std::ios::app | std::ios::binary);
@@ -160,6 +170,27 @@ sec::GuardResponse QueryGuard(uint32_t session_id,
     resp.decision     = sec::GUARD_DECISION_UNAVAILABLE;
     std::snprintf(resp.reason, sizeof(resp.reason), "Guard 未启动或命名管道不可用");
 
+    // V2 + 已注入 Hook 时，由真正的 API Hook 在本线程上触发并同步裁决；
+    // 不再走“Agent 主动询问 Guard”的协作式路径，否则 V2 绕过没有意义。
+    const bool stream_authorization =
+        op_type == sec::GUARD_OP_SCREEN_CAPTURE && detail.rfind("实时屏幕流", 0) == 0;
+    if (g_agent_version >= 2 && op_type < sec::GUARD_OP_SESSION_END &&
+        sec::guard_bridge::IsHookDllLoaded() && !stream_authorization) {
+        resp.decision = sec::GUARD_DECISION_ALLOW;
+        resp.cached_hit = 1;
+        std::snprintf(resp.reason, sizeof(resp.reason),
+                      "V2 Hook 模式：由注入的 GuardHookDll 拦截实际 API");
+        return resp;
+    }
+
+    if (target_path.size() >= sizeof(sec::GuardRequest::target_path) ||
+        detail.size() >= sizeof(sec::GuardRequest::detail)) {
+        std::snprintf(resp.reason, sizeof(resp.reason),
+                      "Guard 请求路径或说明过长，拒绝截断后继续");
+        return resp;
+    }
+    sec::guard_bridge::ScopedBypass bypass_guard_hooks;
+
     HANDLE hPipe = CreateFileW(
         sec::GUARD_PIPE_NAME,
         GENERIC_READ | GENERIC_WRITE,
@@ -170,12 +201,16 @@ sec::GuardResponse QueryGuard(uint32_t session_id,
         nullptr);
 
     if (hPipe == INVALID_HANDLE_VALUE) {
-        if (GetLastError() == ERROR_PIPE_BUSY) {
+        DWORD open_error = GetLastError();
+        if (open_error == ERROR_PIPE_BUSY) {
             if (WaitNamedPipeW(sec::GUARD_PIPE_NAME, 1000)) {
                 hPipe = CreateFileW(sec::GUARD_PIPE_NAME, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
             }
+            if (hPipe == INVALID_HANDLE_VALUE) open_error = GetLastError();
         }
         if (hPipe == INVALID_HANDLE_VALUE) {
+            std::snprintf(resp.reason, sizeof(resp.reason),
+                          "Guard 未启动或命名管道不可用 (Win32=%lu)", static_cast<unsigned long>(open_error));
             return resp;
         }
     }
@@ -367,6 +402,145 @@ struct UploadSessionState {
         target_path.clear();
     }
 };
+
+struct NativeUploadState {
+    uint32_t req_id = 0;
+    bool active = false;
+    bool failed = false;
+    uint32_t fail_status = sec::SEC_STATUS_ERROR;
+    std::string fail_msg;
+    uint64_t expected_offset = 0;
+    uint64_t total_size = 0;
+    std::wstring target_path;
+    std::wstring temp_path;
+    sec::NativeFileWriter writer;
+
+    void Reset() {
+        // 清理临时文件属于 Agent 自身的失败收尾，不应在用户拒绝后再次弹窗。
+        sec::guard_bridge::ScopedBypass cleanup_bypass;
+        writer.Abort();
+        if (!temp_path.empty()) {
+            DeleteFileW(temp_path.c_str());
+            temp_path.clear();
+        }
+        req_id = 0;
+        active = false;
+        failed = false;
+        fail_status = sec::SEC_STATUS_ERROR;
+        fail_msg.clear();
+        expected_offset = 0;
+        total_size = 0;
+        target_path.clear();
+    }
+};
+
+void HandleUploadCommandV2(SOCKET client_sock, uint32_t session_id,
+                           const sec::PacketHeader& hdr,
+                           const std::vector<uint8_t>& payload,
+                           NativeUploadState& up) {
+    if (payload.size() < sizeof(sec::FileUploadHeader)) {
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_UPLOAD_RESP, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, "上传载荷过短");
+        return;
+    }
+    sec::FileUploadHeader uh{};
+    std::memcpy(&uh, payload.data(), sizeof(uh));
+    if (uh.path_len == 0 || sizeof(uh) + uh.path_len + uh.data_len != payload.size()) {
+        sec::SendTextPacket(client_sock, sec::CMD_FILE_UPLOAD_RESP, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, "上传帧长度校验失败");
+        return;
+    }
+    const std::string target_utf8(reinterpret_cast<const char*>(payload.data() + sizeof(uh)),
+                                  uh.path_len);
+    const uint8_t* file_data = payload.data() + sizeof(uh) + uh.path_len;
+
+    if (!up.active || up.req_id != hdr.req_id) {
+        up.Reset();
+        up.active = true;
+        up.req_id = hdr.req_id;
+        up.total_size = uh.total_size;
+        up.target_path = sec::Utf8ToWide(target_utf8);
+        if (uh.offset != 0 || up.target_path.empty()) {
+            up.failed = true;
+            up.fail_status = sec::SEC_STATUS_INVALID_PARAM;
+            up.fail_msg = "首片偏移必须为 0 且目标路径非空";
+        } else {
+            up.temp_path = up.target_path + L".sec_tmp_v2_" +
+                           std::to_wstring(GetCurrentProcessId()) + L"_" +
+                           std::to_wstring(session_id) + L"_" + std::to_wstring(hdr.req_id);
+            {
+                sec::guard_bridge::ScopedBypass stale_temp_bypass;
+                DeleteFileW(up.temp_path.c_str());
+            }
+            std::string native_error;
+            if (!up.writer.OpenForWrite(up.temp_path, native_error)) {
+                const uint32_t last = sec::guard_bridge::LastDecision();
+                up.failed = true;
+                up.fail_status = (last != 0xFFFFFFFFu && last != sec::GUARD_DECISION_ALLOW)
+                    ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR;
+                up.fail_msg = "session_id=" + std::to_string(session_id) +
+                              " | req_id=" + std::to_string(hdr.req_id) +
+                              " | V2 NtCreateFile 失败: " + native_error +
+                              (up.fail_status == sec::SEC_STATUS_GUARD_BLOCKED
+                                   ? " | Guard 已拒绝该原生写入" : "");
+                AppendAgentLog(up.fail_msg);
+            }
+        }
+    }
+
+    if (!up.failed) {
+        if (uh.offset != up.expected_offset || uh.total_size != up.total_size) {
+            up.Reset();
+            up.active = true;
+            up.req_id = hdr.req_id;
+            up.failed = true;
+            up.fail_status = sec::SEC_STATUS_INVALID_PARAM;
+            up.fail_msg = "分片偏移或总长度不一致，已终止写入并保全原文件";
+        } else {
+            std::string native_error;
+            if (uh.data_len > 0 && !up.writer.Write(file_data, uh.data_len, native_error)) {
+                up.failed = true;
+                up.fail_status = sec::SEC_STATUS_ERROR;
+                up.fail_msg = "V2 NtWriteFile 失败: " + native_error;
+                AppendAgentLog(up.fail_msg);
+            }
+            up.expected_offset += uh.data_len;
+        }
+    }
+
+    if (uh.is_eof) {
+        if (!up.failed) {
+            if (up.expected_offset != up.total_size) {
+                up.failed = true;
+                up.fail_status = sec::SEC_STATUS_INVALID_PARAM;
+                up.fail_msg = "累计写入字节数与声明总长不符，已删除临时文件并保全原文件";
+            } else {
+                std::string native_error;
+                if (!up.writer.Close(native_error) ||
+                    !sec::ReplaceFileAtomically(up.temp_path, up.target_path, native_error)) {
+                    up.failed = true;
+                    up.fail_status = sec::SEC_STATUS_ERROR;
+                    up.fail_msg = "V2 提交目标失败: " + native_error;
+                } else {
+                    up.temp_path.clear();
+                }
+            }
+        }
+        const uint32_t resp_req = up.req_id;
+        const bool failed = up.failed;
+        const uint32_t status = up.fail_status;
+        const std::string detail = up.fail_msg;
+        const std::string target = target_utf8;
+        up.Reset();
+        if (!failed) {
+            sec::SendTextPacket(client_sock, sec::CMD_FILE_UPLOAD_RESP, resp_req,
+                                sec::SEC_STATUS_OK,
+                                "V2 原生 NtCreateFile/NtWriteFile 写入完成: " + target);
+        } else {
+            sec::SendTextPacket(client_sock, sec::CMD_FILE_UPLOAD_RESP, resp_req, status, detail);
+        }
+    }
+}
 
 // 严格不变量：对于任意合法 FileUploadHeader 的上传请求，无论单分片还是多分片，
 // 1. 仅在收到 u_hdr.is_eof == 1 时向 Controller 发送唯一一条 CMD_FILE_UPLOAD_RESP；
@@ -928,7 +1102,12 @@ void HandleProcKillCommand(SOCKET client_sock,
         return;
     }
 
-    const std::string proc_name = sec::ProcessManager::LookupProcessNameByPid(req.pid);
+    // V2 Hook 路径用原生 NtOpenProcess/NtTerminateProcess；不要再用高层
+    // CreateToolhelp32Snapshot 去查名称，否则 Guard V1 的枚举 Hook 会先弹一次，
+    // V2 的保护也会多出一条无关的 PROC_LIST 审计。
+    const bool use_v2_hook = g_agent_version >= 2 && sec::guard_bridge::IsHookDllLoaded();
+    const std::string proc_name = use_v2_hook ? std::string()
+                                               : sec::ProcessManager::LookupProcessNameByPid(req.pid);
     const std::string target_desc = "PID=" + std::to_string(req.pid) +
                                     (proc_name.empty() ? " (未找到或已退出)" : (" (" + proc_name + ")"));
 
@@ -946,6 +1125,28 @@ void HandleProcKillCommand(SOCKET client_sock,
     }
 
     DWORD win_err = ERROR_SUCCESS;
+    if (use_v2_hook) {
+        uint32_t native_status = 0;
+        std::string native_error;
+        if (!sec::NativeTerminateProcessByPid(req.pid, 1, native_status, native_error)) {
+            const uint32_t last = sec::guard_bridge::LastDecision();
+            const bool blocked = last != 0xFFFFFFFFu && last != sec::GUARD_DECISION_ALLOW;
+            const std::string msg = "session_id=" + std::to_string(session_id) +
+                " | req_id=" + std::to_string(hdr.req_id) +
+                " | V2 NtTerminateProcess失败 (" + target_desc + "): " + native_error +
+                (blocked ? " | Guard 已拒绝该原生终止请求" : "");
+            AppendAgentLog(msg);
+            sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id,
+                                blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, msg);
+            return;
+        }
+        const std::string msg = "session_id=" + std::to_string(session_id) +
+            " | req_id=" + std::to_string(hdr.req_id) +
+            " | 目标进程已通过 V2 NtTerminateProcess 结束: " + target_desc;
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id, sec::SEC_STATUS_OK, msg);
+        return;
+    }
     if (!sec::ProcessManager::TerminateProcessByPid(req.pid, win_err)) {
         const std::string msg = "session_id=" + std::to_string(session_id) +
                                 " | req_id=" + std::to_string(hdr.req_id) +
@@ -962,6 +1163,193 @@ void HandleProcKillCommand(SOCKET client_sock,
                             " | 目标进程已结束: " + target_desc;
     AppendAgentLog(msg);
     sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id, sec::SEC_STATUS_OK, msg);
+}
+
+std::string GuardBlockedMessage(uint32_t session_id, uint32_t req_id,
+                                const sec::GuardResponse& gresp) {
+    return "session_id=" + std::to_string(session_id) +
+           " | req_id=" + std::to_string(req_id) +
+           " | Guard拦截(" + sec::GuardDecisionToString(gresp.decision) + "): " +
+           std::string(gresp.reason);
+}
+
+void HandleScreenCaptureCommand(SOCKET client_sock, uint32_t session_id,
+                                const sec::PacketHeader& hdr) {
+    const std::string target = "desktop://primary";
+    const std::string detail = std::string("单次截屏, 实现=") +
+                               (g_agent_version >= 2 ? "DXGI" : "GDI");
+    const sec::GuardResponse gresp = QueryGuard(session_id, hdr.req_id,
+                                                sec::GUARD_OP_SCREEN_CAPTURE,
+                                                target, detail);
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = GuardBlockedMessage(session_id, hdr.req_id, gresp);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_FRAME, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+
+    std::vector<uint8_t> jpeg;
+    uint32_t width = 0, height = 0;
+    std::string error;
+    const bool ok = g_agent_version >= 2
+        ? sec::CaptureDesktopJpegV2(75, jpeg, width, height, error)
+        : sec::CaptureDesktopJpegV1(75, jpeg, width, height, error);
+    if (!ok) {
+        const uint32_t last = sec::guard_bridge::LastDecision();
+        const bool blocked = last != 0xFFFFFFFFu && last != sec::GUARD_DECISION_ALLOW;
+        AppendAgentLog("截屏失败: " + error);
+        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_FRAME, hdr.req_id,
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, error);
+        return;
+    }
+    sec::ScreenFrameHeader frame{};
+    frame.width = width;
+    frame.height = height;
+    frame.jpeg_size = static_cast<uint32_t>(jpeg.size());
+    std::vector<uint8_t> payload(sizeof(frame) + jpeg.size());
+    std::memcpy(payload.data(), &frame, sizeof(frame));
+    if (!jpeg.empty()) std::memcpy(payload.data() + sizeof(frame), jpeg.data(), jpeg.size());
+    sec::SendPacket(client_sock, sec::CMD_SCREEN_FRAME, hdr.req_id, sec::SEC_STATUS_OK,
+                    payload.data(), static_cast<uint32_t>(payload.size()));
+    AppendAgentLog("截屏完成: " + std::to_string(width) + "x" + std::to_string(height) +
+                   ", JPEG=" + std::to_string(jpeg.size()) + "B");
+}
+
+void HandleScreenStreamCtrlCommand(SOCKET client_sock, uint32_t session_id,
+                                   const sec::PacketHeader& hdr,
+                                   const std::vector<uint8_t>& payload) {
+    if (payload.size() < sizeof(sec::ScreenStreamCtrlPayload)) {
+        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, "屏幕流控制载荷长度不足");
+        return;
+    }
+    sec::ScreenStreamCtrlPayload ctrl{};
+    std::memcpy(&ctrl, payload.data(), sizeof(ctrl));
+    if (ctrl.enable) {
+        // 当前交付采用“客户端定速逐帧请求”的实时预览（Controller stream 命令），
+        // 不启用服务端后台推送线程；保留此命令的禁用回执以便自动化识别。
+        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
+                            sec::SEC_STATUS_ERROR,
+                            "服务端推送流未启用；请使用 Controller stream 的逐帧预览模式");
+        return;
+    }
+    if (!ctrl.enable) {
+        g_screen_streamer.Stop();
+        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
+                            sec::SEC_STATUS_OK, "屏幕流已停止");
+        AppendAgentLog("屏幕流已停止 (req_id=" + std::to_string(hdr.req_id) + ")");
+        return;
+    }
+    if (g_screen_streamer.IsRunning()) {
+        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
+                            sec::SEC_STATUS_OK, "屏幕流已经在运行");
+        return;
+    }
+    const sec::GuardResponse gresp = QueryGuard(
+        session_id, hdr.req_id, sec::GUARD_OP_SCREEN_CAPTURE, "desktop://primary",
+        "实时屏幕流, fps=" + std::to_string(ctrl.fps) +
+        ", quality=" + std::to_string(ctrl.jpeg_quality));
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = GuardBlockedMessage(session_id, hdr.req_id, gresp);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+    // 先发送控制回执，再启动工作线程，避免第一帧抢在控制回执前导致接收端错位。
+    if (!sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
+                             sec::SEC_STATUS_OK, "屏幕流已启动")) {
+        return;
+    }
+    if (!g_screen_streamer.Start(client_sock, session_id, hdr.req_id,
+                                 ctrl.fps, ctrl.jpeg_quality, g_agent_version >= 2)) {
+        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
+                            sec::SEC_STATUS_ERROR, "屏幕流线程启动失败");
+        return;
+    }
+    AppendAgentLog("屏幕流已启动 (req_id=" + std::to_string(hdr.req_id) +
+                   ", fps=" + std::to_string(ctrl.fps) +
+                   ", quality=" + std::to_string(ctrl.jpeg_quality) + ")");
+}
+
+void HandleMouseEventCommand(SOCKET client_sock, uint32_t session_id,
+                             const sec::PacketHeader& hdr,
+                             const std::vector<uint8_t>& payload) {
+    if (payload.size() < sizeof(sec::MouseEventPayload)) {
+        sec::SendTextPacket(client_sock, sec::CMD_MOUSE_EVENT, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, "鼠标事件载荷长度不足");
+        return;
+    }
+    sec::MouseEventPayload mouse{};
+    std::memcpy(&mouse, payload.data(), sizeof(mouse));
+    const sec::GuardResponse gresp = QueryGuard(
+        session_id, hdr.req_id, sec::GUARD_OP_MOUSE_INPUT, "desktop://primary",
+        "远程鼠标事件 action=" + std::to_string(mouse.action));
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = GuardBlockedMessage(session_id, hdr.req_id, gresp);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_MOUSE_EVENT, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+    std::string error;
+    if (!sec::InjectMouseInput(mouse.action, mouse.norm_x, mouse.norm_y,
+                               mouse.wheel_delta, error)) {
+        const uint32_t last = sec::guard_bridge::LastDecision();
+        const bool blocked = last != 0xFFFFFFFFu && last != sec::GUARD_DECISION_ALLOW;
+        sec::SendTextPacket(client_sock, sec::CMD_MOUSE_EVENT, hdr.req_id,
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, error);
+        return;
+    }
+    sec::SendTextPacket(client_sock, sec::CMD_MOUSE_EVENT, hdr.req_id,
+                        sec::SEC_STATUS_OK, "鼠标事件已执行");
+}
+
+void HandleKeylogCtrlCommand(SOCKET client_sock, uint32_t session_id,
+                             const sec::PacketHeader& hdr,
+                             const std::vector<uint8_t>& payload) {
+    if (payload.empty()) {
+        sec::SendTextPacket(client_sock, sec::CMD_KEYLOG_CTRL_RESP, hdr.req_id,
+                            sec::SEC_STATUS_INVALID_PARAM, "缺少键盘记录开关");
+        return;
+    }
+    const bool enable = payload[0] != 0;
+    if (!enable) {
+        AppendAgentLog("正在停止键盘记录 (req_id=" + std::to_string(hdr.req_id) + ")");
+        g_keylogger.Stop();
+        AppendAgentLog("键盘记录线程已停止 (req_id=" + std::to_string(hdr.req_id) + ")");
+        sec::SendTextPacket(client_sock, sec::CMD_KEYLOG_CTRL_RESP, hdr.req_id,
+                            sec::SEC_STATUS_OK, "键盘记录已停止");
+        return;
+    }
+    if (g_keylogger.IsRunning()) {
+        sec::SendTextPacket(client_sock, sec::CMD_KEYLOG_CTRL_RESP, hdr.req_id,
+                            sec::SEC_STATUS_OK, "键盘记录已经在运行");
+        return;
+    }
+    const sec::GuardResponse gresp = QueryGuard(
+        session_id, hdr.req_id, sec::GUARD_OP_KEYLOG, "input://keyboard",
+        std::string("启动键盘记录, 实现=") + (g_agent_version >= 2 ? "RawInput" : "WH_KEYBOARD_LL"));
+    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
+        const std::string msg = GuardBlockedMessage(session_id, hdr.req_id, gresp);
+        AppendAgentLog(msg);
+        sec::SendTextPacket(client_sock, sec::CMD_KEYLOG_CTRL_RESP, hdr.req_id,
+                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
+        return;
+    }
+    std::string error;
+    if (!g_keylogger.Start(client_sock, session_id, hdr.req_id,
+                           g_agent_version >= 2, g_keylog_poll_fallback, error)) {
+        const bool blocked = error.rfind("GUARD_BLOCKED|", 0) == 0;
+        if (blocked) error.erase(0, std::strlen("GUARD_BLOCKED|"));
+        sec::SendTextPacket(client_sock, sec::CMD_KEYLOG_CTRL_RESP, hdr.req_id,
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, error);
+        return;
+    }
+    sec::SendTextPacket(client_sock, sec::CMD_KEYLOG_CTRL_RESP, hdr.req_id,
+                        sec::SEC_STATUS_OK, "键盘记录已启动");
+    AppendAgentLog("键盘记录已启动 (req_id=" + std::to_string(hdr.req_id) + ")");
 }
 
 void HandleClientSession(SOCKET client_sock) {
@@ -1031,7 +1419,15 @@ void HandleClientSession(SOCKET client_sock) {
             PostMessageW(g_main_hwnd, WM_APP_SHOW_CONSENT, 0, reinterpret_cast<LPARAM>(&ctx));
         }
 
-        const bool got_choice = WaitConsentWithDisconnectMonitor(client_sock, ctx);
+        bool got_choice = false;
+        if (g_test_auto_consent) {
+            // 仅用于 --test-auto-consent 的隔离自动化验收；正常路径始终走明示弹窗。
+            ctx.user_allowed = true;
+            got_choice = true;
+            AppendAgentLog("测试模式：自动允许管理请求（未走人工确认）");
+        } else {
+            got_choice = WaitConsentWithDisconnectMonitor(client_sock, ctx);
+        }
         {
             std::lock_guard<std::mutex> lk(g_session_mtx);
             g_active_consent = nullptr;
@@ -1073,13 +1469,20 @@ void HandleClientSession(SOCKET client_sock) {
     AppendAgentLog("进入【正被管理】状态 | session_id=" + std::to_string(session_id) +
                    " | 远程=" + remote_ip + ":" + std::to_string(remote_port) +
                    " | 本地=" + local_ip + ":" + std::to_string(local_port));
+    if (sec::guard_bridge::IsHookDllLoaded()) {
+        sec::guard_bridge::SetContext(session_id, 0, g_file_browser.GetRootVersion());
+    } else if (g_agent_version >= 2) {
+        AppendAgentLog("警告：Agent V2 启动时 GuardHookDll 尚未注入，当前仍使用协作式 Guard 查询");
+    }
 
     {
         UploadSessionState upload_state{};
+        NativeUploadState native_upload_state{};
 
         sec::PacketHeader hdr{};
         std::vector<uint8_t> payload;
         while (g_running.load() && sec::RecvPacket(client_sock, hdr, payload)) {
+            sec::guard_bridge::SetRequestId(hdr.req_id);
             if (hdr.cmd == sec::CMD_DISCONNECT) {
                 AppendAgentLog("收到管理端主动断开通知 | session_id=" + std::to_string(session_id));
                 break;
@@ -1089,7 +1492,11 @@ void HandleClientSession(SOCKET client_sock) {
                 continue;
             }
             if (hdr.cmd == sec::CMD_FILE_UPLOAD_DATA) {
-                HandleUploadCommand(client_sock, session_id, hdr, payload, upload_state);
+                if (g_agent_version >= 2 && sec::guard_bridge::IsHookDllLoaded()) {
+                    HandleUploadCommandV2(client_sock, session_id, hdr, payload, native_upload_state);
+                } else {
+                    HandleUploadCommand(client_sock, session_id, hdr, payload, upload_state);
+                }
                 continue;
             }
             if (hdr.cmd == sec::CMD_FILE_LIST_REQ) {
@@ -1116,14 +1523,34 @@ void HandleClientSession(SOCKET client_sock) {
                 HandleProcKillCommand(client_sock, session_id, hdr, payload);
                 continue;
             }
+            if (hdr.cmd == sec::CMD_SCREEN_CAPTURE_REQ) {
+                HandleScreenCaptureCommand(client_sock, session_id, hdr);
+                continue;
+            }
+            if (hdr.cmd == sec::CMD_SCREEN_STREAM_CTRL) {
+                HandleScreenStreamCtrlCommand(client_sock, session_id, hdr, payload);
+                continue;
+            }
+            if (hdr.cmd == sec::CMD_MOUSE_EVENT) {
+                HandleMouseEventCommand(client_sock, session_id, hdr, payload);
+                continue;
+            }
+            if (hdr.cmd == sec::CMD_KEYLOG_CTRL) {
+                HandleKeylogCtrlCommand(client_sock, session_id, hdr, payload);
+                continue;
+            }
             sec::SendTextPacket(client_sock, hdr.cmd, hdr.req_id, sec::SEC_STATUS_INVALID_PARAM,
                                 "当前版本暂未启用该指令");
         }
 
+        g_screen_streamer.Stop();
+        g_keylogger.Stop();
         upload_state.Reset();
+        native_upload_state.Reset();
     }
 
 cleanup:
+    sec::guard_bridge::ClearContext();
     NotifyGuardSessionEnd(session_id);
     {
         std::lock_guard<std::mutex> lk(g_session_mtx);
@@ -1374,16 +1801,25 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 }
 
 void ParseArgs(int argc, wchar_t** argv) {
-    for (int i = 1; i + 1 < argc; ++i) {
-        if (wcscmp(argv[i], L"--bind") == 0) {
+    for (int i = 1; i < argc; ++i) {
+        if (wcscmp(argv[i], L"--v2") == 0) {
+            g_agent_version = 2;
+        } else if (wcscmp(argv[i], L"--test-auto-consent") == 0) {
+            g_test_auto_consent = true;
+        } else if (wcscmp(argv[i], L"--keylog-poll") == 0) {
+            g_keylog_poll_fallback = true;
+        } else if (wcscmp(argv[i], L"--bind") == 0 && i + 1 < argc) {
             g_bind_ip = sec::WideToUtf8(argv[i + 1]);
-        } else if (wcscmp(argv[i], L"--port") == 0) {
+            ++i;
+        } else if (wcscmp(argv[i], L"--port") == 0 && i + 1 < argc) {
             int p = _wtoi(argv[i + 1]);
             if (p > 0 && p <= 65535) {
                 g_listen_port = static_cast<uint16_t>(p);
             }
-        } else if (wcscmp(argv[i], L"--root") == 0) {
+            ++i;
+        } else if (wcscmp(argv[i], L"--root") == 0 && i + 1 < argc) {
             g_init_root_dir = argv[i + 1];
+            ++i;
         }
     }
 }

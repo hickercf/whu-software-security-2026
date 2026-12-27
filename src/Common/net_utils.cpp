@@ -1,10 +1,18 @@
 #include "net_utils.h"
 
 #include <cstring>
+#include <mutex>
 
 #pragma comment(lib, "ws2_32.lib")
 
 namespace sec {
+
+// 屏幕流帧、键盘日志和普通请求响应可能由不同工作线程发送到同一 TCP 连接。
+// Winsock 允许多线程调用 send，但不保证多次调用之间不被穿插；在帧级串行化，
+// 确保接收端始终看到完整报文。
+namespace {
+std::mutex g_packet_send_mutex;
+}
 
 WinsockGuard::WinsockGuard() {
     WSADATA wsa{};
@@ -55,6 +63,8 @@ bool SendPacket(SOCKET sock,
     if (sock == INVALID_SOCKET) return false;
     if (payload_len > PROTO_MAX_PAYLOAD) return false;
     if (payload_len > 0 && payload == nullptr) return false;
+
+    std::lock_guard<std::mutex> send_lock(g_packet_send_mutex);
 
     PacketHeader hdr{};
     hdr.magic       = PROTO_MAGIC;
