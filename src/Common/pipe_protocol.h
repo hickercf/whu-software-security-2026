@@ -29,6 +29,9 @@ enum GuardOpType : uint32_t {
     GUARD_OP_FILE_READ    = 5,   // 文件下载/读取
     GUARD_OP_PROC_LIST    = 6,   // 枚举进程列表
     GUARD_OP_PROC_START   = 7,   // 启动新进程
+    GUARD_OP_SCREEN_CAPTURE = 8, // 屏幕截屏/实时屏幕流（一次授权覆盖一次逻辑操作）
+    GUARD_OP_MOUSE_INPUT  = 9,   // 远程鼠标输入
+    GUARD_OP_KEYLOG       = 10,  // 启动键盘记录（含原始输入通道）
     GUARD_OP_SESSION_END  = 100, // 会话断开通知：撤销该 (pid, session_id) 的全部临时放行
     GUARD_OP_ROOT_CHANGED = 101, // 实验根目录变更通知：撤销该 (pid, session_id) 的旧根授权
 };
@@ -51,8 +54,11 @@ struct GuardRequest {
     uint32_t req_id;           // 网络层请求序号，用于三端对齐审计
     uint32_t op_type;          // GuardOpType
     uint64_t root_version;     // 当时的实验根目录版本号（用于目录授权绑定与换根作废）
-    char     target_path[260]; // 目标路径或对象标识 (UTF-8, '\0' 结尾)
-    char     detail[128];      // 附加说明（如覆盖写入长度等，UTF-8）
+    // 使用 UTF-8 且以 '\0' 结尾。Windows 长路径可以是 32767 个 UTF-16 字符，
+    // 260 字节的旧缓冲区连一个含中文的普通路径都可能装不下。这里扩大到足以
+    // 容纳实验根目录内的常见路径，并在发送端拒绝截断而不是静默裁剪。
+    char     target_path[2048];
+    char     detail[256];      // 附加说明（如覆盖写入长度等，UTF-8）
 };
 
 struct GuardResponse {
@@ -87,6 +93,9 @@ inline const char* GuardOpToString(uint32_t op_type) {
         case GUARD_OP_FILE_READ:    return "文件下载/读取";
         case GUARD_OP_PROC_LIST:    return "枚举进程列表";
         case GUARD_OP_PROC_START:   return "启动新进程";
+        case GUARD_OP_SCREEN_CAPTURE: return "屏幕截屏/实时屏幕流";
+        case GUARD_OP_MOUSE_INPUT:  return "远程鼠标输入";
+        case GUARD_OP_KEYLOG:       return "启动键盘记录";
         case GUARD_OP_SESSION_END:  return "会话结束撤销授权";
         case GUARD_OP_ROOT_CHANGED: return "实验根目录变更撤销授权";
         default:                    return "未知操作";

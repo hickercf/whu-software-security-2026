@@ -1,0 +1,5 @@
+[2026-12-27 22:08:12] Guard 命名管道服务已启动: \\.\pipe\SecGuardPipe (超时策略=30s, Fail-Closed)
+[2026-12-27 22:08:12] HOOK_INSTALLED | pid=32020 | mode=V2
+[2026-12-27 22:08:14] ALLOW(AUTO-TEST) | session_id=1 | req_id=2 | pid=32020 | root_ver=1 | op=屏幕截屏/实时屏幕流 | decision=允许放行 | target=desktop://primary
+[2026-12-27 22:08:14] ALLOW(AUTO-TEST) | session_id=1 | req_id=2 | pid=32020 | root_ver=1 | op=文件下载/读取 | decision=允许放行 | target=\??\C:\WINDOWS\SYSTEM32\WindowsCodecs.dll
+[2026-12-27 22:08:14] SESSION_END | pid=32020 | session_id=1 | root_ver=0 | removed_rules=0

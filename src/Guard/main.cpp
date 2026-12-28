@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -18,6 +19,7 @@
 
 #include "pipe_protocol.h"
 #include "str_utils.h"
+#include "injector.h"
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -62,6 +64,10 @@ HWND                               g_status_lbl  = nullptr;
 HWND                               g_log_edit    = nullptr;
 std::atomic<bool>                  g_running{true};
 int                                g_timeout_sec = 30;
+int                                g_test_auto_decision = -1; // -1=人工弹窗；用于隔离自动化验收
+uint32_t                           g_startup_inject_pid = 0;
+uint32_t                           g_inject_mode = 2;
+bool                               g_auto_inject = false;
 
 std::mutex                         g_state_mtx;
 std::set<AllowRuleKey>             g_temp_allow_rules;
@@ -378,6 +384,21 @@ sec::GuardResponse HandleGuardRequest(const sec::GuardRequest& req) {
 
     // 未命中临时规则，串行化弹出人工裁决窗口
     std::lock_guard<std::mutex> prompt_lk(g_prompt_mtx);
+    if (g_test_auto_decision >= 0) {
+        resp.decision   = static_cast<uint32_t>(g_test_auto_decision);
+        resp.cached_hit = 0;
+        std::snprintf(resp.reason, sizeof(resp.reason), "%s（测试自动裁决）",
+                      sec::GuardDecisionToString(resp.decision));
+        PostLogLine(std::string(resp.decision == sec::GUARD_DECISION_ALLOW ? "ALLOW" : "DENY") +
+                    "(AUTO-TEST) | session_id=" + std::to_string(req.session_id) +
+                    " | req_id=" + std::to_string(req.req_id) +
+                    " | pid=" + std::to_string(req.pid) +
+                    " | root_ver=" + std::to_string(req.root_version) +
+                    " | op=" + sec::GuardOpToString(req.op_type) +
+                    " | decision=" + sec::GuardDecisionToString(resp.decision) +
+                    " | target=" + std::string(req.target_path));
+        return resp;
+    }
     PendingPromptContext ctx{};
     ctx.req          = req;
     ctx.seconds_left = g_timeout_sec;
@@ -572,13 +593,60 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 }
 
 void ParseArgs(int argc, wchar_t** argv) {
-    for (int i = 1; i + 1 < argc; ++i) {
-        if (wcscmp(argv[i], L"--timeout") == 0) {
+    for (int i = 1; i < argc; ++i) {
+        if (wcscmp(argv[i], L"--timeout") == 0 && i + 1 < argc) {
             int val = _wtoi(argv[i + 1]);
             if (val >= 2 && val <= 300) {
                 g_timeout_sec = val;
             }
+            ++i;
+        } else if (wcscmp(argv[i], L"--auto-allow") == 0) {
+            g_test_auto_decision = sec::GUARD_DECISION_ALLOW;
+        } else if (wcscmp(argv[i], L"--auto-deny") == 0) {
+            g_test_auto_decision = sec::GUARD_DECISION_USER_DENIED;
+        } else if (wcscmp(argv[i], L"--inject") == 0 && i + 1 < argc) {
+            g_startup_inject_pid = static_cast<uint32_t>(wcstoul(argv[i + 1], nullptr, 10));
+            ++i;
+        } else if (wcscmp(argv[i], L"--hook-mode") == 0 && i + 1 < argc) {
+            g_inject_mode = wcscmp(argv[i + 1], L"v1") == 0 ? 1u : 2u;
+            ++i;
+        } else if (wcscmp(argv[i], L"--auto-inject") == 0 && i + 1 < argc) {
+            g_auto_inject = true;
+            g_inject_mode = wcscmp(argv[i + 1], L"v1") == 0 ? 1u : 2u;
+            ++i;
         }
+    }
+}
+
+void InjectionWorker() {
+    if (g_startup_inject_pid != 0) {
+        std::string err;
+        if (sec::InjectGuardHook(g_startup_inject_pid, g_inject_mode, err)) {
+            PostLogLine("HOOK_INSTALLED | pid=" + std::to_string(g_startup_inject_pid) +
+                        " | mode=V" + std::to_string(g_inject_mode));
+        } else {
+            PostLogLine("HOOK_INSTALL_FAILED | pid=" + std::to_string(g_startup_inject_pid) +
+                        " | mode=V" + std::to_string(g_inject_mode) + " | " + err);
+        }
+        return;
+    }
+    if (!g_auto_inject) return;
+    uint32_t last_pid = 0;
+    while (g_running.load()) {
+        uint32_t pid = 0;
+        std::string err;
+        if (sec::FindProcessByName(L"Agent.exe", pid, err)) {
+            if (pid != last_pid) {
+                if (sec::InjectGuardHook(pid, g_inject_mode, err)) {
+                    last_pid = pid;
+                    PostLogLine("HOOK_AUTO_INSTALLED | pid=" + std::to_string(pid) +
+                                " | mode=V" + std::to_string(g_inject_mode));
+                } else {
+                    PostLogLine("HOOK_AUTO_INSTALL_RETRY | pid=" + std::to_string(pid) + " | " + err);
+                }
+            }
+        }
+        for (int i = 0; i < 20 && g_running.load(); ++i) Sleep(100);
     }
 }
 
@@ -621,6 +689,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     UpdateWindow(g_main_hwnd);
 
     std::thread pipe_thread(PipeServerWorker);
+    std::thread inject_thread(InjectionWorker);
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -629,6 +698,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     }
 
     g_running.store(false);
+    if (inject_thread.joinable()) {
+        inject_thread.join();
+    }
     if (pipe_thread.joinable()) {
         pipe_thread.join();
     }

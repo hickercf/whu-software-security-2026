@@ -24,6 +24,16 @@
 
 namespace {
 
+bool WaitSocketReadable(SOCKET sock, DWORD timeout_ms) {
+    fd_set read_set;
+    FD_ZERO(&read_set);
+    FD_SET(sock, &read_set);
+    timeval timeout{};
+    timeout.tv_sec = static_cast<long>(timeout_ms / 1000);
+    timeout.tv_usec = static_cast<long>((timeout_ms % 1000) * 1000);
+    return ::select(0, &read_set, nullptr, nullptr, &timeout) > 0;
+}
+
 // 接收并严格校验响应的指令类型与 req_id，防止多分片或异步消息错位串包
 bool RecvExpectedResponse(SOCKET sock,
                           uint16_t expected_cmd,
@@ -47,7 +57,8 @@ bool UploadFileToAgent(SOCKET sock,
                        uint32_t& next_req_id,
                        const std::string& local_path,
                        const std::string& remote_path) {
-    std::ifstream ifs(sec::Utf8ToWide(local_path), std::ios::binary | std::ios::ate);
+    const std::wstring wide_local = sec::Utf8ToWide(local_path);
+    std::ifstream ifs(wide_local.c_str(), std::ios::binary | std::ios::ate);
     if (!ifs) {
         std::cout << "[错误] 无法打开本地源文件: " << local_path << "\n";
         return false;
@@ -418,8 +429,263 @@ bool KillRemoteProcess(SOCKET sock, uint32_t& next_req_id, uint32_t pid) {
     return rhdr.status == sec::SEC_STATUS_OK;
 }
 
+bool WriteJpegFile(const std::string& path, const uint8_t* data, size_t size) {
+    const std::wstring wide = sec::Utf8ToWide(path);
+    std::ofstream ofs(wide.c_str(), std::ios::binary | std::ios::trunc);
+    if (!ofs) return false;
+    ofs.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
+    return ofs.good();
+}
+
+bool CaptureRemoteScreen(SOCKET sock, uint32_t& next_req_id, const std::string& local_path) {
+    const uint32_t req_id = ++next_req_id;
+    if (!sec::SendPacket(sock, sec::CMD_SCREEN_CAPTURE_REQ, req_id, sec::SEC_STATUS_OK)) {
+        std::cout << "[错误] 发送单次截屏请求失败\n";
+        return false;
+    }
+    sec::PacketHeader rhdr{};
+    std::vector<uint8_t> payload;
+    if (!RecvExpectedResponse(sock, sec::CMD_SCREEN_FRAME, req_id, rhdr, payload)) {
+        std::cout << "[错误] 未收到匹配的截屏帧\n";
+        return false;
+    }
+    if (rhdr.status != sec::SEC_STATUS_OK) {
+        std::cout << "[回执-失败/拒绝] " << sec::StatusToString(rhdr.status) << ": "
+                  << std::string(payload.begin(), payload.end()) << "\n";
+        return false;
+    }
+    if (payload.size() < sizeof(sec::ScreenFrameHeader)) {
+        std::cout << "[错误] 截屏帧载荷过短\n";
+        return false;
+    }
+    sec::ScreenFrameHeader frame{};
+    std::memcpy(&frame, payload.data(), sizeof(frame));
+    if (sizeof(frame) + frame.jpeg_size != payload.size() ||
+        frame.width == 0 || frame.height == 0 || frame.width > 20000 || frame.height > 20000) {
+        std::cout << "[错误] 截屏帧尺寸或 JPEG 长度不一致\n";
+        return false;
+    }
+    if (!WriteJpegFile(local_path, payload.data() + sizeof(frame), frame.jpeg_size)) {
+        std::cout << "[错误] 无法保存截图: " << local_path << "\n";
+        return false;
+    }
+    std::cout << "[截屏] " << frame.width << "x" << frame.height
+              << " | JPEG=" << frame.jpeg_size << "B | 已保存=" << local_path << "\n";
+    return true;
+}
+
+bool StreamRemoteScreen(SOCKET sock, uint32_t& next_req_id, uint8_t fps, uint8_t quality,
+                        uint32_t frame_count, const std::string& output_dir) {
+    sec::ScreenStreamCtrlPayload ctrl{};
+    ctrl.enable = 1;
+    ctrl.fps = fps;
+    ctrl.jpeg_quality = quality;
+    const uint32_t stream_req_id = ++next_req_id;
+    if (!sec::SendPacket(sock, sec::CMD_SCREEN_STREAM_CTRL, stream_req_id,
+                         sec::SEC_STATUS_OK, &ctrl, sizeof(ctrl))) {
+        std::cout << "[错误] 发送实时屏幕流开启请求失败\n";
+        return false;
+    }
+    sec::PacketHeader rhdr{};
+    std::vector<uint8_t> payload;
+    if (!RecvExpectedResponse(sock, sec::CMD_SCREEN_STREAM_CTRL, stream_req_id, rhdr, payload) ||
+        rhdr.status != sec::SEC_STATUS_OK) {
+        std::cout << "[错误] 屏幕流开启被拒绝或失败: "
+                  << std::string(payload.begin(), payload.end()) << "\n";
+        return false;
+    }
+    std::cout << "[屏幕流] 已开启，等待 " << frame_count << " 帧...\n";
+    const std::wstring wide_dir = sec::Utf8ToWide(output_dir);
+    CreateDirectoryW(wide_dir.c_str(), nullptr);
+    bool ok = true;
+    uint32_t received = 0;
+    while (received < frame_count) {
+        sec::PacketHeader hdr{};
+        std::vector<uint8_t> body;
+        if (!sec::RecvPacket(sock, hdr, body)) {
+            std::cout << "[错误] 等待屏幕帧时连接断开\n";
+            ok = false;
+            break;
+        }
+        if (hdr.cmd == sec::CMD_SCREEN_FRAME && hdr.req_id == stream_req_id) {
+            if (hdr.status != sec::SEC_STATUS_OK) {
+                std::cout << "[错误] 屏幕流抓取失败: " << std::string(body.begin(), body.end()) << "\n";
+                ok = false;
+                break;
+            }
+            if (body.size() < sizeof(sec::ScreenFrameHeader)) {
+                ok = false;
+                break;
+            }
+            sec::ScreenFrameHeader frame{};
+            std::memcpy(&frame, body.data(), sizeof(frame));
+            if (sizeof(frame) + frame.jpeg_size != body.size()) {
+                ok = false;
+                break;
+            }
+            char name[64]{};
+            std::snprintf(name, sizeof(name), "frame_%04u.jpg", received);
+            const std::string file_path = output_dir + "\\" + name;
+            if (!WriteJpegFile(file_path, body.data() + sizeof(frame), frame.jpeg_size)) {
+                ok = false;
+                break;
+            }
+            ++received;
+            std::cout << "  帧 " << received << "/" << frame_count << " " << frame.width
+                      << "x" << frame.height << " JPEG=" << frame.jpeg_size << "B\n";
+        } else {
+            std::cout << "[屏幕流] 跳过异步消息 cmd=0x" << std::hex << hdr.cmd
+                      << std::dec << " req_id=" << hdr.req_id << "\n";
+        }
+    }
+
+    sec::ScreenStreamCtrlPayload stop{};
+    stop.enable = 0;
+    const uint32_t stop_req_id = ++next_req_id;
+    if (!sec::SendPacket(sock, sec::CMD_SCREEN_STREAM_CTRL, stop_req_id,
+                         sec::SEC_STATUS_OK, &stop, sizeof(stop))) {
+        return false;
+    }
+    // 停止回执可能排在几帧已发送的屏幕帧之后，持续读到匹配的停止回执。
+    while (true) {
+        sec::PacketHeader hdr{};
+        std::vector<uint8_t> body;
+        if (!sec::RecvPacket(sock, hdr, body)) return false;
+        if (hdr.cmd == sec::CMD_SCREEN_STREAM_CTRL && hdr.req_id == stop_req_id) {
+            std::cout << "[屏幕流] 已停止: " << std::string(body.begin(), body.end()) << "\n";
+            break;
+        }
+        if (hdr.cmd != sec::CMD_SCREEN_FRAME) {
+            std::cout << "[屏幕流] 停止阶段跳过消息 cmd=0x" << std::hex << hdr.cmd
+                      << std::dec << "\n";
+        }
+    }
+    return ok && received == frame_count;
+}
+
+bool SendRemoteMouse(SOCKET sock, uint32_t& next_req_id, const std::string& action,
+                     uint16_t x, uint16_t y, int16_t wheel) {
+    sec::MouseEventPayload mouse{};
+    mouse.norm_x = x;
+    mouse.norm_y = y;
+    mouse.wheel_delta = wheel;
+    if (action == "move") mouse.action = sec::MOUSE_MOVE;
+    else if (action == "ldown") mouse.action = sec::MOUSE_LEFT_DOWN;
+    else if (action == "lup") mouse.action = sec::MOUSE_LEFT_UP;
+    else if (action == "rdown") mouse.action = sec::MOUSE_RIGHT_DOWN;
+    else if (action == "rup") mouse.action = sec::MOUSE_RIGHT_UP;
+    else if (action == "wheel") mouse.action = sec::MOUSE_WHEEL;
+    else {
+        std::cout << "[错误] 鼠标动作只能是 move/ldown/lup/rdown/rup/wheel\n";
+        return false;
+    }
+    const uint32_t req_id = ++next_req_id;
+    if (!sec::SendPacket(sock, sec::CMD_MOUSE_EVENT, req_id, sec::SEC_STATUS_OK,
+                         &mouse, sizeof(mouse))) {
+        std::cout << "[错误] 发送鼠标事件失败\n";
+        return false;
+    }
+    sec::PacketHeader rhdr{};
+    std::vector<uint8_t> body;
+    if (!RecvExpectedResponse(sock, sec::CMD_MOUSE_EVENT, req_id, rhdr, body)) {
+        std::cout << "[错误] 未收到鼠标事件回执\n";
+        return false;
+    }
+    std::cout << "[鼠标] " << action << " x=" << x << " y=" << y
+              << " | " << sec::StatusToString(rhdr.status) << " | "
+              << std::string(body.begin(), body.end()) << "\n";
+    return rhdr.status == sec::SEC_STATUS_OK;
+}
+
+bool StreamRemoteScreenPoll(SOCKET sock, uint32_t& next_req_id, uint8_t fps, uint8_t quality,
+                            uint32_t frame_count, const std::string& output_dir) {
+    // 服务端异步推送线程在当前迭代中不启用。实时预览由管理端定速发起单次截屏，
+    // 每帧仍走同一个 CMD_SCREEN_CAPTURE_REQ / FRAME 和 Guard 裁决。
+    (void)quality;
+    const std::wstring wide_dir = sec::Utf8ToWide(output_dir);
+    CreateDirectoryW(wide_dir.c_str(), nullptr);
+    const DWORD interval = 1000 / (fps == 0 ? 2 : fps);
+    for (uint32_t i = 0; i < frame_count; ++i) {
+        char name[64]{};
+        std::snprintf(name, sizeof(name), "frame_%04u.jpg", i);
+        const std::string path = output_dir + "\\" + name;
+        if (!CaptureRemoteScreen(sock, next_req_id, path)) return false;
+        if (i + 1 < frame_count) Sleep(interval);
+    }
+    std::cout << "[屏幕流] 逐帧预览完成，共 " << frame_count << " 帧\n";
+    return true;
+}
+
+bool CaptureKeylogFor(SOCKET sock, uint32_t& next_req_id, DWORD seconds,
+                      const std::string& output_path) {
+    const uint32_t start_req_id = ++next_req_id;
+    const uint8_t enable = 1;
+    if (!sec::SendPacket(sock, sec::CMD_KEYLOG_CTRL, start_req_id, sec::SEC_STATUS_OK,
+                         &enable, sizeof(enable))) {
+        std::cout << "[错误] 发送键盘记录启动请求失败\n";
+        return false;
+    }
+    sec::PacketHeader rhdr{};
+    std::vector<uint8_t> body;
+    if (!RecvExpectedResponse(sock, sec::CMD_KEYLOG_CTRL_RESP, start_req_id, rhdr, body) ||
+        rhdr.status != sec::SEC_STATUS_OK) {
+        std::cout << "[键盘记录] 启动失败/被拒绝: " << std::string(body.begin(), body.end()) << "\n";
+        return false;
+    }
+    std::cout << "[键盘记录] 已开启 " << seconds
+              << " 秒；请在此窗口提示期间于被测桌面键入测试按键...\n";
+    std::string collected;
+    bool ok = true;
+    const ULONGLONG deadline = GetTickCount64() + static_cast<ULONGLONG>(seconds) * 1000ULL;
+    while (GetTickCount64() < deadline) {
+        const ULONGLONG now = GetTickCount64();
+        const DWORD remain = static_cast<DWORD>(deadline - now);
+        if (!WaitSocketReadable(sock, remain > 200 ? 200 : remain)) continue;
+        sec::PacketHeader hdr{};
+        std::vector<uint8_t> data;
+        if (!sec::RecvPacket(sock, hdr, data)) {
+            std::cout << "[错误] 等待键盘记录时连接断开\n";
+            ok = false;
+            break;
+        }
+        if (hdr.cmd == sec::CMD_KEYLOG_DATA && hdr.req_id == start_req_id) {
+            const std::string text(data.begin(), data.end());
+            collected += text;
+            std::cout << text;
+        }
+    }
+    const uint8_t disable = 0;
+    const uint32_t stop_req_id = ++next_req_id;
+    sec::SendPacket(sock, sec::CMD_KEYLOG_CTRL, stop_req_id, sec::SEC_STATUS_OK,
+                    &disable, sizeof(disable));
+    // 接收停止前尚未取走的增量日志，直到匹配的停止回执。
+    while (WaitSocketReadable(sock, 3000)) {
+        sec::PacketHeader hdr{};
+        std::vector<uint8_t> data;
+        if (!sec::RecvPacket(sock, hdr, data)) break;
+        if (hdr.cmd == sec::CMD_KEYLOG_DATA && hdr.req_id == start_req_id) {
+            const std::string text(data.begin(), data.end());
+            collected += text;
+            std::cout << text;
+        } else if (hdr.cmd == sec::CMD_KEYLOG_CTRL_RESP && hdr.req_id == stop_req_id) {
+            std::cout << "[键盘记录] 已停止: " << std::string(data.begin(), data.end()) << "\n";
+            break;
+        }
+    }
+    if (!output_path.empty()) {
+        const std::wstring wide = sec::Utf8ToWide(output_path);
+        std::ofstream ofs(wide.c_str(), std::ios::binary | std::ios::trunc);
+        ofs.write(collected.data(), static_cast<std::streamsize>(collected.size()));
+        if (!ofs) std::cout << "[错误] 无法保存键盘日志: " << output_path << "\n";
+    }
+    if (collected.empty()) {
+        std::cout << "[键盘记录] 指定时间内没有收到按键（请确认窗口前台且未被安全桌面隔离）\n";
+    }
+    return ok;
+}
+
 void PrintUsage() {
-    std::cout << "\n可用命令 (P0 文件管理 + 进程控制):\n"
+    std::cout << "\n可用命令 (P0 文件管理 + 进程控制 / P1 屏幕与键盘):\n"
               << "  ls [相对目录]                      -- 浏览实验根目录或子目录一层（默认 \".\"）\n"
               << "  upload <本地源文件> <远程目标路径>   -- 上传并覆盖指定目标文件\n"
               << "  download <远程相对路径> <本地路径>   -- 从实验根目录下载文件并原子保存\n"
@@ -427,6 +693,10 @@ void PrintUsage() {
               << "  ps                                 -- 获取被管理端当前进程列表\n"
               << "  pstart <命令行>                    -- 在被管理端启动新进程 (如 pstart notepad.exe)\n"
               << "  pkill <PID>                        -- 结束被管理端指定 PID 进程\n"
+              << "  screen <本地jpg路径>               -- 单次截屏并保存 JPEG\n"
+              << "  stream <fps> <质量> <帧数> <目录>    -- 测试实时屏幕流，保存指定帧数后停止\n"
+              << "  mouse <move|ldown|lup|rdown|rup|wheel> <x> <y> [滚轮量] -- 远程鼠标输入\n"
+              << "  klog <秒数> [保存路径]              -- 开启键盘记录一段时间并保存收到的日志\n"
               << "  ping                               -- 发送心跳检查会话状态\n"
               << "  disconnect                         -- 主动断开当前管理会话\n"
               << "  help                               -- 显示帮助\n";
@@ -619,6 +889,40 @@ int main(int argc, char** argv) {
                 continue;
             }
             KillRemoteProcess(sock, next_req_id, static_cast<uint32_t>(pid_val));
+        } else if (cmd == "screen") {
+            if (args.size() < 2) {
+                std::cout << "用法: screen <本地jpg路径>\n";
+                continue;
+            }
+            CaptureRemoteScreen(sock, next_req_id, args[1]);
+        } else if (cmd == "stream") {
+            std::cout << "[未启用] 当前版本未通过实时屏幕流的稳定性验收，请使用 screen 单次截屏。\n";
+        } else if (cmd == "mouse") {
+            if (args.size() < 4) {
+                std::cout << "用法: mouse <动作> <x 0-65535> <y 0-65535> [滚轮量]\n";
+                continue;
+            }
+            const int x = std::atoi(args[2].c_str());
+            const int y = std::atoi(args[3].c_str());
+            const int wheel = args.size() >= 5 ? std::atoi(args[4].c_str()) : 0;
+            if (x < 0 || x > 65535 || y < 0 || y > 65535 || wheel < -32768 || wheel > 32767) {
+                std::cout << "[错误] 鼠标坐标/滚轮参数越界\n";
+                continue;
+            }
+            SendRemoteMouse(sock, next_req_id, args[1], static_cast<uint16_t>(x),
+                            static_cast<uint16_t>(y), static_cast<int16_t>(wheel));
+        } else if (cmd == "klog") {
+            if (args.size() < 2) {
+                std::cout << "用法: klog <秒数> [保存路径]\n";
+                continue;
+            }
+            const int seconds = std::atoi(args[1].c_str());
+            if (seconds < 1 || seconds > 300) {
+                std::cout << "[错误] 键盘记录时长范围 1-300 秒\n";
+                continue;
+            }
+            CaptureKeylogFor(sock, next_req_id, static_cast<DWORD>(seconds),
+                             args.size() >= 3 ? args[2] : std::string());
         } else {
             std::cout << "[提示] 未知命令: " << cmd << "（输入 help 查看可用命令）\n";
         }

@@ -1,0 +1,6 @@
+[2026-12-27 22:23:17] Guard 命名管道服务已启动: \\.\pipe\SecGuardPipe (超时策略=30s, Fail-Closed)
+[2026-12-27 22:23:17] HOOK_INSTALLED | pid=31336 | mode=V2
+[2026-12-27 22:23:19] ALLOW(AUTO-TEST) | session_id=1 | req_id=2 | pid=31336 | root_ver=1 | op=文件写入/覆盖 | decision=允许放行 | target=\??\C:\Users\Windows\Documents\deepseek-harness\default-workspace\.tools\e2e_final\v2_hook_v2_agent_allow\root\target.txt.sec_tmp_v2_31336_1_2
+[2026-12-27 22:23:19] ALLOW(AUTO-TEST) | session_id=1 | req_id=2 | pid=31336 | root_ver=1 | op=文件写入/覆盖 | decision=允许放行 | target=\??\C:\Users\Windows\Documents\deepseek-harness\default-workspace\.tools\e2e_final\v2_hook_v2_agent_allow\root\target.txt.sec_tmp_v2_31336_1_2
+[2026-12-27 22:23:19] ALLOW(AUTO-TEST) | session_id=1 | req_id=3 | pid=31336 | root_ver=1 | op=结束进程 | decision=允许放行 | target=process-handle:736
+[2026-12-27 22:23:19] SESSION_END | pid=31336 | session_id=1 | root_ver=0 | removed_rules=0
