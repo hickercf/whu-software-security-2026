@@ -1,0 +1,35 @@
+Microsoft (R) COFF/PE Dumper Version 14.41.34123.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file bin\x64\GuardHookDll.dll
+
+File Type: DLL
+
+  Section contains the following exports for GuardHookDll.dll
+
+    00000000 characteristics
+    FFFFFFFF time date stamp
+        0.00 version
+           1 ordinal base
+           7 number of functions
+           7 number of names
+
+    ordinal hint RVA      name
+
+          1    0 000010B0 SecGuardClearContext
+          2    1 000010F0 SecGuardGetLastDecision
+          3    2 00001000 SecGuardInstall
+          4    3 000010D0 SecGuardSetBypass
+          5    4 00001060 SecGuardSetContext
+          6    5 00001090 SecGuardSetRequestId
+          7    6 00001040 SecGuardUninstall
+
+  Summary
+
+        3000 .data
+        1000 .fptable
+        3000 .pdata
+        E000 .rdata
+        1000 .reloc
+       20000 .text

@@ -1,0 +1,11 @@
+MSVC 2022 x64 全链路三端端到端实机验证记录
+测试时间: 2026-12-28 23:19:48
+运行地址: 127.0.0.1 (隔离回环)
+
+[场景1 P0 全链路(allow)] PASS | download_sha256_match=True | upload_sha256_match=True | ps_ok=True | pstart_pid=9688 | pkill_exited=True
+[场景2 拓展2: Agent V2 + GuardHook V1(deny)] PASS | v2_bypassed_file=True | v2_bypassed_kill=True
+[场景3 拓展2: Agent V2 + GuardHook V2(deny)] PASS | target_hash_preserved=True | proc_survived=True | screen_blocked=True | ping_ok=True
+[场景4 拓展2: Agent V2 + GuardHook V2(allow)] PASS | file_replaced=True | proc_exited=True | jpeg_valid=True (58227 bytes)
+[场景5 Guard不可用 Fail-Closed + 心跳] PASS | blocked_reason_ok=True | target_hash_kept=True | ping_ok=True
+
+总结论: ALL 5 SCENARIOS PASSED

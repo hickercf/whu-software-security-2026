@@ -1,0 +1,7 @@
+[2026-12-28 23:19:57] Guard 命名管道服务已启动: \\.\pipe\SecGuardPipe (超时策略=30s, Fail-Closed)
+[2026-12-28 23:19:57] HOOK_INSTALLED | pid=19220 | mode=V2
+[2026-12-28 23:19:58] ALLOW(AUTO-TEST) | session_id=1 | req_id=2 | pid=19220 | root_ver=1 | op=文件写入/覆盖 | decision=允许放行 | target=\??\D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case4_v2_allowed_by_v2\target.txt.sec_tmp_v2_19220_1_2
+[2026-12-28 23:19:58] ALLOW(AUTO-TEST) | session_id=1 | req_id=2 | pid=19220 | root_ver=1 | op=文件写入/覆盖 | decision=允许放行 | target=\??\D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case4_v2_allowed_by_v2\target.txt.sec_tmp_v2_19220_1_2
+[2026-12-28 23:19:58] ALLOW(AUTO-TEST) | session_id=1 | req_id=3 | pid=19220 | root_ver=1 | op=结束进程 | decision=允许放行 | target=process-handle:792
+[2026-12-28 23:19:58] ALLOW(AUTO-TEST) | session_id=1 | req_id=4 | pid=19220 | root_ver=1 | op=屏幕截屏/实时屏幕流 | decision=允许放行 | target=desktop://primary
+[2026-12-28 23:19:58] SESSION_END | pid=19220 | session_id=1 | root_ver=0 | removed_rules=0
