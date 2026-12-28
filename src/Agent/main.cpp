@@ -1482,7 +1482,10 @@ void HandleClientSession(SOCKET client_sock) {
         sec::PacketHeader hdr{};
         std::vector<uint8_t> payload;
         while (g_running.load() && sec::RecvPacket(client_sock, hdr, payload)) {
-            sec::guard_bridge::SetRequestId(hdr.req_id);
+            if (sec::guard_bridge::IsHookDllLoaded()) {
+                // 每次请求同步最新 session_id / req_id / root_version，兼容“先连后注入”与中途换根
+                sec::guard_bridge::SetContext(session_id, hdr.req_id, g_file_browser.GetRootVersion());
+            }
             if (hdr.cmd == sec::CMD_DISCONNECT) {
                 AppendAgentLog("收到管理端主动断开通知 | session_id=" + std::to_string(session_id));
                 break;

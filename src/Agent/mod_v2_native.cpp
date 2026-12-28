@@ -19,7 +19,7 @@ using NtWriteFileFn = NTSTATUS (NTAPI *)(HANDLE, HANDLE, PIO_APC_ROUTINE, PVOID,
                                         PIO_STATUS_BLOCK, const void*, ULONG,
                                         PLARGE_INTEGER, PULONG);
 using NtCloseFn = NTSTATUS (NTAPI *)(HANDLE);
-using NtOpenProcessFn = NTSTATUS (NTAPI *)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PCLIENT_ID);
+using NtOpenProcessFn = NTSTATUS (NTAPI *)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, CLIENT_ID*);
 using NtTerminateProcessFn = NTSTATUS (NTAPI *)(HANDLE, NTSTATUS);
 
 template <typename T>
