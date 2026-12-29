@@ -31,3 +31,4 @@ Release/
 /reverse_analysis/ida_*.log
 # 超出 GitHub 100MB 单文件上限的大体积 IDA 数据库，保留于本地供最终打包提交
 /reverse_analysis/aspia_host.i64
+/11组-盛采枫-软件安全大作业/
