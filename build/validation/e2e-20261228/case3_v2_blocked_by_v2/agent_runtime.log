@@ -1,10 +1,10 @@
-[2026-12-28 23:19:53] 已设置实验根目录 [root_v1]（并通知撤销旧根授权与作废待决旧请求）: D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case3_v2_blocked_by_v2\exp_root
-[2026-12-28 23:19:53] 被管理端开始监听（隔离模式）: 127.0.0.1:19703
-[2026-12-28 23:19:55] 收到 TCP 连接 | session_id=1 | 来源=127.0.0.1:50470
-[2026-12-28 23:19:55] 测试模式：自动允许管理请求（未走人工确认）
-[2026-12-28 23:19:55] 进入【正被管理】状态 | session_id=1 | 远程=127.0.0.1:50470 | 本地=127.0.0.1:19703
-[2026-12-28 23:19:55] session_id=1 | req_id=2 | V2 NtCreateFile 失败: NtCreateFile 失败，NTSTATUS=0xC0000022 | Guard 已拒绝该原生写入
-[2026-12-28 23:19:55] session_id=1 | req_id=3 | V2 NtTerminateProcess失败 (PID=19340 (未找到或已退出)): NtTerminateProcess 失败，NTSTATUS=0xC0000022 | Guard 已拒绝该原生终止请求
-[2026-12-28 23:19:55] 截屏失败: DXGI Desktop Duplication 初始化失败，HRESULT=0x80070005
-[2026-12-28 23:19:55] 收到管理端主动断开通知 | session_id=1
-[2026-12-28 23:19:55] 会话结束，已通知 Guard 撤销临时放行并回到监听态 | session_id=1
+[2026-12-29 11:03:43] 已设置实验根目录 [root_v1]（并通知撤销旧根授权与作废待决旧请求）: D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case3_v2_blocked_by_v2\exp_root
+[2026-12-29 11:03:44] 被管理端开始监听（隔离模式）: 127.0.0.1:19703
+[2026-12-29 11:03:45] 收到 TCP 连接 | session_id=1 | 来源=127.0.0.1:57625
+[2026-12-29 11:03:45] 测试模式：自动允许管理请求（未走人工确认）
+[2026-12-29 11:03:45] 进入【正被管理】状态 | session_id=1 | 远程=127.0.0.1:57625 | 本地=127.0.0.1:19703
+[2026-12-29 11:03:45] session_id=1 | req_id=2 | V2 NtCreateFile 失败: NtCreateFile 失败，NTSTATUS=0xC0000022 | Guard 已拒绝该原生写入
+[2026-12-29 11:03:45] session_id=1 | req_id=3 | V2 NtTerminateProcess失败 (PID=23756 (未找到或已退出)): NtTerminateProcess 失败，NTSTATUS=0xC0000022 | Guard 已拒绝该原生终止请求
+[2026-12-29 11:03:46] 截屏失败: DXGI Desktop Duplication 初始化失败，HRESULT=0x80070005
+[2026-12-29 11:03:46] 收到管理端主动断开通知 | session_id=1
+[2026-12-29 11:03:46] 会话结束，已通知 Guard 撤销临时放行并回到监听态 | session_id=1

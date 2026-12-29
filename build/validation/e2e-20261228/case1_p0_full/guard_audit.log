@@ -1,8 +1,8 @@
-[2026-12-28 23:19:48] Guard 命名管道服务已启动: \\.\pipe\SecGuardPipe (超时策略=30s, Fail-Closed)
-[2026-12-28 23:19:50] ALLOW(AUTO-TEST) | session_id=1 | req_id=2 | pid=34732 | root_ver=1 | op=目录浏览 | decision=允许放行 | target=.
-[2026-12-28 23:19:50] ALLOW(AUTO-TEST) | session_id=1 | req_id=3 | pid=34732 | root_ver=1 | op=文件下载/读取 | decision=允许放行 | target=课程 说明.txt
-[2026-12-28 23:19:50] ALLOW(AUTO-TEST) | session_id=1 | req_id=4 | pid=34732 | root_ver=0 | op=文件写入/覆盖 | decision=允许放行 | target=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case1_p0_full\target.txt
-[2026-12-28 23:19:50] ALLOW(AUTO-TEST) | session_id=1 | req_id=5 | pid=34732 | root_ver=0 | op=枚举进程列表 | decision=允许放行 | target=SystemProcessList
-[2026-12-28 23:19:50] ALLOW(AUTO-TEST) | session_id=1 | req_id=6 | pid=34732 | root_ver=0 | op=启动新进程 | decision=允许放行 | target=cmd.exe /c ping -n 45 127.0.0.1 >nul
-[2026-12-28 23:19:50] ALLOW(AUTO-TEST) | session_id=1 | req_id=7 | pid=34732 | root_ver=0 | op=结束进程 | decision=允许放行 | target=PID=29092 (cmd.exe)
-[2026-12-28 23:19:50] SESSION_END | pid=34732 | session_id=1 | root_ver=0 | removed_rules=0
+[2026-12-29 11:03:38] Guard 命名管道服务已启动: \\.\pipe\SecGuardPipe (超时策略=30s, Fail-Closed)
+[2026-12-29 11:03:40] ALLOW(AUTO-TEST) | session_id=1 | req_id=2 | pid=18712 | root_ver=1 | op=目录浏览 | decision=允许放行 | target=.
+[2026-12-29 11:03:40] ALLOW(AUTO-TEST) | session_id=1 | req_id=3 | pid=18712 | root_ver=1 | op=文件下载/读取 | decision=允许放行 | target=课程 说明.txt
+[2026-12-29 11:03:40] ALLOW(AUTO-TEST) | session_id=1 | req_id=4 | pid=18712 | root_ver=0 | op=文件写入/覆盖 | decision=允许放行 | target=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case1_p0_full\target.txt
+[2026-12-29 11:03:40] ALLOW(AUTO-TEST) | session_id=1 | req_id=5 | pid=18712 | root_ver=0 | op=枚举进程列表 | decision=允许放行 | target=SystemProcessList
+[2026-12-29 11:03:40] ALLOW(AUTO-TEST) | session_id=1 | req_id=6 | pid=18712 | root_ver=0 | op=启动新进程 | decision=允许放行 | target=cmd.exe /c ping -n 45 127.0.0.1 >nul
+[2026-12-29 11:03:40] ALLOW(AUTO-TEST) | session_id=1 | req_id=7 | pid=18712 | root_ver=0 | op=结束进程 | decision=允许放行 | target=PID=7752 (cmd.exe)
+[2026-12-29 11:03:40] SESSION_END | pid=18712 | session_id=1 | root_ver=0 | removed_rules=0

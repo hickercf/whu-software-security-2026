@@ -154,8 +154,20 @@ bool ReadExactPipe(HANDLE hPipe, void* buf, DWORD len) {
     return true;
 }
 
+// 检测最近一次底层 API 失败是否由注入的 GuardHookDll 拦截所致
+bool IsHookBlocked(uint32_t& out_decision) {
+    const uint32_t last = sec::guard_bridge::LastDecision();
+    if (last != 0xFFFFFFFFu && last != sec::GUARD_DECISION_ALLOW) {
+        out_decision = last;
+        return true;
+    }
+    return false;
+}
+
 // 向 Guard.exe 发起同步裁决查询。
-// 注意：阶段 1 通过统一 pipe_protocol 客户端验证全链路与异常归因；阶段 3 将迁入 GuardHook.dll 的 CreateFileW Hook。
+// 当进程尚未注入 GuardHookDll 时，走协作式命名管道主动询问；
+// 一旦注入 GuardHookDll（无论 Agent V1 还是 V2），业务操作改由挂钩的底层 API 直接触发裁决，
+// 避免 V1 出现“主动询问 + Hook 拦截”双弹窗，同时保持 V2 绕过 V1 高层 Hook 的真实对抗语义。
 sec::GuardResponse QueryGuard(uint32_t session_id,
                               uint32_t req_id,
                               uint32_t op_type,
@@ -170,16 +182,11 @@ sec::GuardResponse QueryGuard(uint32_t session_id,
     resp.decision     = sec::GUARD_DECISION_UNAVAILABLE;
     std::snprintf(resp.reason, sizeof(resp.reason), "Guard 未启动或命名管道不可用");
 
-    // V2 + 已注入 Hook 时，由真正的 API Hook 在本线程上触发并同步裁决；
-    // 不再走“Agent 主动询问 Guard”的协作式路径，否则 V2 绕过没有意义。
-    const bool stream_authorization =
-        op_type == sec::GUARD_OP_SCREEN_CAPTURE && detail.rfind("实时屏幕流", 0) == 0;
-    if (g_agent_version >= 2 && op_type < sec::GUARD_OP_SESSION_END &&
-        sec::guard_bridge::IsHookDllLoaded() && !stream_authorization) {
+    if (op_type < sec::GUARD_OP_SESSION_END && sec::guard_bridge::IsHookDllLoaded()) {
         resp.decision = sec::GUARD_DECISION_ALLOW;
         resp.cached_hit = 1;
         std::snprintf(resp.reason, sizeof(resp.reason),
-                      "V2 Hook 模式：由注入的 GuardHookDll 拦截实际 API");
+                      "GuardHookDll 已注入：由挂钩的底层 API 直接触发 Guard 裁决");
         return resp;
     }
 
@@ -383,6 +390,7 @@ struct UploadSessionState {
     }
 
     void DeleteTempIfAny() {
+        sec::guard_bridge::ScopedBypass cleanup_bypass;
         CloseFile();
         if (!temp_path.empty()) {
             DeleteFileW(temp_path.c_str());
@@ -516,8 +524,13 @@ void HandleUploadCommandV2(SOCKET client_sock, uint32_t session_id,
                 up.fail_msg = "累计写入字节数与声明总长不符，已删除临时文件并保全原文件";
             } else {
                 std::string native_error;
-                if (!up.writer.Close(native_error) ||
-                    !sec::ReplaceFileAtomically(up.temp_path, up.target_path, native_error)) {
+                bool commit_ok = up.writer.Close(native_error);
+                if (commit_ok) {
+                    // 临时文件写入阶段已通过 NtCreateFile 裁决，原子替换阶段不再重复触发 NtOpenFile 弹窗
+                    sec::guard_bridge::ScopedBypass commit_bypass;
+                    commit_ok = sec::ReplaceFileAtomically(up.temp_path, up.target_path, native_error);
+                }
+                if (!commit_ok) {
                     up.failed = true;
                     up.fail_status = sec::SEC_STATUS_ERROR;
                     up.fail_msg = "V2 提交目标失败: " + native_error;
@@ -615,11 +628,19 @@ void HandleUploadCommand(SOCKET client_sock,
                 if (up.file_handle == INVALID_HANDLE_VALUE) {
                     DWORD err = GetLastError();
                     up.temp_path.clear();
-                    up.failed      = true;
-                    up.fail_status = sec::SEC_STATUS_ERROR;
-                    up.fail_msg    = "session_id=" + std::to_string(session_id) +
-                                     " | req_id=" + std::to_string(hdr.req_id) +
-                                     " | Guard已放行，但系统CreateFileW(临时文件)失败, GetLastError=" + std::to_string(err);
+                    up.failed = true;
+                    uint32_t hook_dec = 0;
+                    if (IsHookBlocked(hook_dec)) {
+                        up.fail_status = sec::SEC_STATUS_GUARD_BLOCKED;
+                        up.fail_msg    = "session_id=" + std::to_string(session_id) +
+                                         " | req_id=" + std::to_string(hdr.req_id) +
+                                         " | GuardHook拦截(" + sec::GuardDecisionToString(hook_dec) + ")";
+                    } else {
+                        up.fail_status = sec::SEC_STATUS_ERROR;
+                        up.fail_msg    = "session_id=" + std::to_string(session_id) +
+                                         " | req_id=" + std::to_string(hdr.req_id) +
+                                         " | Guard已放行，但系统CreateFileW(临时文件)失败, GetLastError=" + std::to_string(err);
+                    }
                     AppendAgentLog(up.fail_msg);
                 }
             }
@@ -665,8 +686,13 @@ void HandleUploadCommand(SOCKET client_sock,
                 FlushFileBuffers(up.file_handle);
                 up.CloseFile();
                 const std::wstring wide_target = sec::Utf8ToWide(up.target_path);
-                if (!MoveFileExW(up.temp_path.c_str(), wide_target.c_str(),
-                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                BOOL moved = FALSE;
+                {
+                    sec::guard_bridge::ScopedBypass commit_bypass;
+                    moved = MoveFileExW(up.temp_path.c_str(), wide_target.c_str(),
+                                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+                }
+                if (!moved) {
                     DWORD err = GetLastError();
                     up.DeleteTempIfAny();
                     up.failed      = true;
@@ -711,7 +737,12 @@ void HandleFileListCommand(SOCKET client_sock,
     uint64_t req_root_ver = 0;
 
     // 1. 校验实验根目录、相对路径合规性、是否越界或触及目录链接，并锁定当时的实验根版本号
-    if (!g_file_browser.ResolveRelativeDir(raw_rel, norm_rel, full_target_path, resolve_err, &req_root_ver)) {
+    bool resolved_dir = false;
+    {
+        sec::guard_bridge::ScopedBypass sandbox_check_bypass;
+        resolved_dir = g_file_browser.ResolveRelativeDir(raw_rel, norm_rel, full_target_path, resolve_err, &req_root_ver);
+    }
+    if (!resolved_dir) {
         AppendAgentLog("session_id=" + std::to_string(session_id) +
                        " | req_id=" + std::to_string(hdr.req_id) +
                        " | 目录参数拒绝(" + raw_rel + "): " + resolve_err);
@@ -758,12 +789,18 @@ void HandleFileListCommand(SOCKET client_sock,
 
     DWORD win_err = ERROR_SUCCESS;
     if (!g_file_browser.EnumerateDirEntries(full_target_path, list_data.items, win_err)) {
-        const std::string msg = "session_id=" + std::to_string(session_id) +
-                                " | req_id=" + std::to_string(hdr.req_id) +
-                                " | Guard已放行，但系统读取目录失败, GetLastError=" + std::to_string(win_err);
+        uint32_t hook_dec = 0;
+        const bool blocked = IsHookBlocked(hook_dec);
+        const std::string msg = blocked
+            ? ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | GuardHook拦截(" + sec::GuardDecisionToString(hook_dec) + ")")
+            : ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | Guard已放行，但系统读取目录失败, GetLastError=" + std::to_string(win_err));
         AppendAgentLog(msg);
         sec::SendTextPacket(client_sock, sec::CMD_FILE_LIST_RESP, hdr.req_id,
-                            sec::SEC_STATUS_ERROR, msg);
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, msg);
         return;
     }
 
@@ -798,7 +835,12 @@ void HandleFileDownloadCommand(SOCKET client_sock,
     std::string resolve_err;
     uint64_t req_root_ver = 0;
 
-    if (!g_file_browser.ResolveRelativeFile(raw_rel, norm_rel, full_target_path, resolve_err, &req_root_ver)) {
+    bool resolved_dl = false;
+    {
+        sec::guard_bridge::ScopedBypass sandbox_check_bypass;
+        resolved_dl = g_file_browser.ResolveRelativeFile(raw_rel, norm_rel, full_target_path, resolve_err, &req_root_ver);
+    }
+    if (!resolved_dl) {
         AppendAgentLog("session_id=" + std::to_string(session_id) +
                        " | req_id=" + std::to_string(hdr.req_id) +
                        " | 下载路径拒绝(" + raw_rel + "): " + resolve_err);
@@ -845,12 +887,18 @@ void HandleFileDownloadCommand(SOCKET client_sock,
         nullptr);
     if (hFile == INVALID_HANDLE_VALUE) {
         DWORD err = GetLastError();
-        const std::string msg = "session_id=" + std::to_string(session_id) +
-                                " | req_id=" + std::to_string(hdr.req_id) +
-                                " | Guard已放行，但系统CreateFileW(读)失败, GetLastError=" + std::to_string(err);
+        uint32_t hook_dec = 0;
+        const bool blocked = IsHookBlocked(hook_dec);
+        const std::string msg = blocked
+            ? ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | GuardHook拦截(" + sec::GuardDecisionToString(hook_dec) + ")")
+            : ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | Guard已放行，但系统CreateFileW(读)失败, GetLastError=" + std::to_string(err));
         AppendAgentLog(msg);
         sec::SendTextPacket(client_sock, sec::CMD_FILE_DOWNLOAD_DATA, hdr.req_id,
-                            sec::SEC_STATUS_ERROR, msg);
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, msg);
         return;
     }
 
@@ -931,7 +979,12 @@ void HandleFileExecCommand(SOCKET client_sock,
     std::string resolve_err;
     uint64_t req_root_ver = 0;
 
-    if (!g_file_browser.ResolveRelativeFile(raw_rel, norm_rel, full_target_path, resolve_err, &req_root_ver)) {
+    bool resolved_exec = false;
+    {
+        sec::guard_bridge::ScopedBypass sandbox_check_bypass;
+        resolved_exec = g_file_browser.ResolveRelativeFile(raw_rel, norm_rel, full_target_path, resolve_err, &req_root_ver);
+    }
+    if (!resolved_exec) {
         AppendAgentLog("session_id=" + std::to_string(session_id) +
                        " | req_id=" + std::to_string(hdr.req_id) +
                        " | 执行文件拒绝(" + raw_rel + "): " + resolve_err);
@@ -971,12 +1024,18 @@ void HandleFileExecCommand(SOCKET client_sock,
     uint32_t new_pid = 0;
     DWORD win_err = ERROR_SUCCESS;
     if (!sec::ProcessManager::ExecuteFile(full_target_path, new_pid, win_err)) {
-        const std::string msg = "session_id=" + std::to_string(session_id) +
-                                " | req_id=" + std::to_string(hdr.req_id) +
-                                " | Guard已放行，但CreateProcessW失败, GetLastError=" + std::to_string(win_err);
+        uint32_t hook_dec = 0;
+        const bool blocked = IsHookBlocked(hook_dec);
+        const std::string msg = blocked
+            ? ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | GuardHook拦截(" + sec::GuardDecisionToString(hook_dec) + ")")
+            : ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | Guard已放行，但CreateProcessW失败, GetLastError=" + std::to_string(win_err));
         AppendAgentLog(msg);
         sec::SendTextPacket(client_sock, sec::CMD_FILE_EXEC_RESP, hdr.req_id,
-                            sec::SEC_STATUS_ERROR, msg);
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, msg);
         return;
     }
 
@@ -1007,12 +1066,18 @@ void HandleProcListCommand(SOCKET client_sock,
     proc_data.generated_utc_filetime = sec::GetCurrentUtcFileTimeU64();
     DWORD win_err = ERROR_SUCCESS;
     if (!sec::ProcessManager::EnumerateProcesses(proc_data.items, win_err)) {
-        const std::string msg = "session_id=" + std::to_string(session_id) +
-                                " | req_id=" + std::to_string(hdr.req_id) +
-                                " | Guard已放行，但枚举进程快照失败, GetLastError=" + std::to_string(win_err);
+        uint32_t hook_dec = 0;
+        const bool blocked = IsHookBlocked(hook_dec);
+        const std::string msg = blocked
+            ? ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | GuardHook拦截(" + sec::GuardDecisionToString(hook_dec) + ")")
+            : ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | Guard已放行，但枚举进程快照失败, GetLastError=" + std::to_string(win_err));
         AppendAgentLog(msg);
         sec::SendTextPacket(client_sock, sec::CMD_PROC_LIST_RESP, hdr.req_id,
-                            sec::SEC_STATUS_ERROR, msg);
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, msg);
         return;
     }
 
@@ -1062,12 +1127,18 @@ void HandleProcStartCommand(SOCKET client_sock,
     uint32_t new_pid = 0;
     DWORD win_err = ERROR_SUCCESS;
     if (!sec::ProcessManager::StartProcess(cmdline, new_pid, win_err)) {
-        const std::string msg = "session_id=" + std::to_string(session_id) +
-                                " | req_id=" + std::to_string(hdr.req_id) +
-                                " | Guard已放行，但CreateProcessW启动失败, GetLastError=" + std::to_string(win_err);
+        uint32_t hook_dec = 0;
+        const bool blocked = IsHookBlocked(hook_dec);
+        const std::string msg = blocked
+            ? ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | GuardHook拦截(" + sec::GuardDecisionToString(hook_dec) + ")")
+            : ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | Guard已放行，但CreateProcessW启动失败, GetLastError=" + std::to_string(win_err));
         AppendAgentLog(msg);
         sec::SendTextPacket(client_sock, sec::CMD_PROC_START_RESP, hdr.req_id,
-                            sec::SEC_STATUS_ERROR, msg);
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, msg);
         return;
     }
 
@@ -1102,12 +1173,14 @@ void HandleProcKillCommand(SOCKET client_sock,
         return;
     }
 
-    // V2 Hook 路径用原生 NtOpenProcess/NtTerminateProcess；不要再用高层
-    // CreateToolhelp32Snapshot 去查名称，否则 Guard V1 的枚举 Hook 会先弹一次，
-    // V2 的保护也会多出一条无关的 PROC_LIST 审计。
+    // V2 Hook 路径用原生 NtOpenProcess/NtTerminateProcess；V1 查进程名仅用于日志描述，
+    // 需绕过 Hook 避免在 TerminateProcess 前多出一次无关的 PROC_LIST 弹窗。
     const bool use_v2_hook = g_agent_version >= 2 && sec::guard_bridge::IsHookDllLoaded();
-    const std::string proc_name = use_v2_hook ? std::string()
-                                               : sec::ProcessManager::LookupProcessNameByPid(req.pid);
+    std::string proc_name;
+    if (!use_v2_hook) {
+        sec::guard_bridge::ScopedBypass lookup_bypass;
+        proc_name = sec::ProcessManager::LookupProcessNameByPid(req.pid);
+    }
     const std::string target_desc = "PID=" + std::to_string(req.pid) +
                                     (proc_name.empty() ? " (未找到或已退出)" : (" (" + proc_name + ")"));
 
@@ -1148,13 +1221,19 @@ void HandleProcKillCommand(SOCKET client_sock,
         return;
     }
     if (!sec::ProcessManager::TerminateProcessByPid(req.pid, win_err)) {
-        const std::string msg = "session_id=" + std::to_string(session_id) +
-                                " | req_id=" + std::to_string(hdr.req_id) +
-                                " | Guard已放行，但TerminateProcess失败 (" + target_desc +
-                                "), GetLastError=" + std::to_string(win_err);
+        uint32_t hook_dec = 0;
+        const bool blocked = IsHookBlocked(hook_dec);
+        const std::string msg = blocked
+            ? ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | GuardHook拦截(" + sec::GuardDecisionToString(hook_dec) + ") (" + target_desc + ")")
+            : ("session_id=" + std::to_string(session_id) +
+               " | req_id=" + std::to_string(hdr.req_id) +
+               " | Guard已放行，但TerminateProcess失败 (" + target_desc +
+               "), GetLastError=" + std::to_string(win_err));
         AppendAgentLog(msg);
         sec::SendTextPacket(client_sock, sec::CMD_PROC_KILL_RESP, hdr.req_id,
-                            sec::SEC_STATUS_ERROR, msg);
+                            blocked ? sec::SEC_STATUS_GUARD_BLOCKED : sec::SEC_STATUS_ERROR, msg);
         return;
     }
 
@@ -1219,6 +1298,7 @@ void HandleScreenCaptureCommand(SOCKET client_sock, uint32_t session_id,
 void HandleScreenStreamCtrlCommand(SOCKET client_sock, uint32_t session_id,
                                    const sec::PacketHeader& hdr,
                                    const std::vector<uint8_t>& payload) {
+    (void)session_id;
     if (payload.size() < sizeof(sec::ScreenStreamCtrlPayload)) {
         sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
                             sec::SEC_STATUS_INVALID_PARAM, "屏幕流控制载荷长度不足");
@@ -1227,50 +1307,15 @@ void HandleScreenStreamCtrlCommand(SOCKET client_sock, uint32_t session_id,
     sec::ScreenStreamCtrlPayload ctrl{};
     std::memcpy(&ctrl, payload.data(), sizeof(ctrl));
     if (ctrl.enable) {
-        // 当前交付采用“客户端定速逐帧请求”的实时预览（Controller stream 命令），
-        // 不启用服务端后台推送线程；保留此命令的禁用回执以便自动化识别。
         sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
                             sec::SEC_STATUS_ERROR,
-                            "服务端推送流未启用；请使用 Controller stream 的逐帧预览模式");
+                            "实时屏幕流当前版本未启用；请使用 screen 单次截屏");
         return;
     }
-    if (!ctrl.enable) {
-        g_screen_streamer.Stop();
-        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
-                            sec::SEC_STATUS_OK, "屏幕流已停止");
-        AppendAgentLog("屏幕流已停止 (req_id=" + std::to_string(hdr.req_id) + ")");
-        return;
-    }
-    if (g_screen_streamer.IsRunning()) {
-        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
-                            sec::SEC_STATUS_OK, "屏幕流已经在运行");
-        return;
-    }
-    const sec::GuardResponse gresp = QueryGuard(
-        session_id, hdr.req_id, sec::GUARD_OP_SCREEN_CAPTURE, "desktop://primary",
-        "实时屏幕流, fps=" + std::to_string(ctrl.fps) +
-        ", quality=" + std::to_string(ctrl.jpeg_quality));
-    if (gresp.decision != sec::GUARD_DECISION_ALLOW) {
-        const std::string msg = GuardBlockedMessage(session_id, hdr.req_id, gresp);
-        AppendAgentLog(msg);
-        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
-                            sec::SEC_STATUS_GUARD_BLOCKED, msg);
-        return;
-    }
-    // 先发送控制回执，再启动工作线程，避免第一帧抢在控制回执前导致接收端错位。
-    if (!sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
-                             sec::SEC_STATUS_OK, "屏幕流已启动")) {
-        return;
-    }
-    if (!g_screen_streamer.Start(client_sock, session_id, hdr.req_id,
-                                 ctrl.fps, ctrl.jpeg_quality, g_agent_version >= 2)) {
-        sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
-                            sec::SEC_STATUS_ERROR, "屏幕流线程启动失败");
-        return;
-    }
-    AppendAgentLog("屏幕流已启动 (req_id=" + std::to_string(hdr.req_id) +
-                   ", fps=" + std::to_string(ctrl.fps) +
-                   ", quality=" + std::to_string(ctrl.jpeg_quality) + ")");
+    g_screen_streamer.Stop();
+    sec::SendTextPacket(client_sock, sec::CMD_SCREEN_STREAM_CTRL, hdr.req_id,
+                        sec::SEC_STATUS_OK, "屏幕流已停止");
+    AppendAgentLog("屏幕流已停止 (req_id=" + std::to_string(hdr.req_id) + ")");
 }
 
 void HandleMouseEventCommand(SOCKET client_sock, uint32_t session_id,
@@ -1861,8 +1906,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     pop_wc.lpszClassName = L"SecAgentConsentClass";
     RegisterClassExW(&pop_wc);
 
+    const std::wstring agent_title = (g_agent_version >= 2)
+        ? L"软件安全大作业 - Agent 被管理端 (V2 原生对抗模式)"
+        : L"软件安全大作业 - Agent 被管理端 (V1)";
     g_main_hwnd = CreateWindowExW(
-        0, L"SecAgentMainClass", L"软件安全大作业 - Agent 被管理端 (P0 文件管理)",
+        0, L"SecAgentMainClass", agent_title.c_str(),
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 830, 505,
         nullptr, nullptr, hInst, nullptr);

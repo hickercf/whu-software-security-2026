@@ -679,7 +679,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     RegisterClassExW(&pop_wc);
 
     g_main_hwnd = CreateWindowExW(
-        0, L"SecGuardMainClass", L"软件安全大作业 - Guard 防护/监测软件 (Stage 1)",
+        0, L"SecGuardMainClass", L"软件安全大作业 - Guard 防护/监测软件",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 836, 480,
         nullptr, nullptr, hInst, nullptr);

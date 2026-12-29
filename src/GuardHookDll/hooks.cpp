@@ -193,7 +193,12 @@ CreateFileWFn g_original_CreateFileW = nullptr;
 HANDLE WINAPI Hook_CreateFileW(LPCWSTR file_name, DWORD access, DWORD share,
                                LPSECURITY_ATTRIBUTES sa, DWORD disposition,
                                DWORD flags, HANDLE template_file) {
-    if (MayIntercept()) {
+    constexpr DWORD kDataOrMutateMask =
+        GENERIC_READ | GENERIC_WRITE | GENERIC_ALL | GENERIC_EXECUTE |
+        FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA |
+        FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA |
+        DELETE | WRITE_DAC | WRITE_OWNER | STANDARD_RIGHTS_WRITE;
+    if (MayIntercept() && (access & kDataOrMutateMask) != 0) {
         const uint32_t op = FileOpFromAccess(access);
         if (!AskGuard(op, file_name ? file_name : L"<null>",
                       std::string("desired_access=0x") + [&] {
@@ -203,7 +208,6 @@ HANDLE WINAPI Hook_CreateFileW(LPCWSTR file_name, DWORD access, DWORD share,
             return INVALID_HANDLE_VALUE;
         }
     }
-    if (tls_bypass_depth > 0) { BypassScope b; return g_original_CreateFileW(file_name, access, share, sa, disposition, flags, template_file); }
     BypassScope b;
     return g_original_CreateFileW(file_name, access, share, sa, disposition, flags, template_file);
 }

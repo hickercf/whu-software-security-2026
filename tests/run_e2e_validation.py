@@ -324,8 +324,88 @@ def main() -> int:
         kill_proc_quiet(agent5)
         time.sleep(0.3)
 
+    # ------------------------------------------------------------------
+    # 场景 6: 回归 — Agent V1 + GuardHookDll V1(deny & allow) 单次弹窗与精准归因
+    # ------------------------------------------------------------------
+    c6d, root6d, src6d, dst6d = prepare_case_dir("case6a_v1_hook_v1_deny")
+    orig6d_hash = sha256_file(dst6d)
+    agent6d = guard6d = None
+    ok6_deny = False
+    deny_audit_cnt = -1
+    try:
+        agent6d = subprocess.Popen(
+            [str(BIN_DIR / "Agent.exe"), "--port", "19706", "--root", str(root6d), "--test-auto-consent"],
+            cwd=str(c6d),
+        )
+        time.sleep(0.8)
+        guard6d = subprocess.Popen(
+            [str(BIN_DIR / "Guard.exe"), "--auto-deny", "--inject", str(agent6d.pid), "--hook-mode", "v1"],
+            cwd=str(c6d),
+        )
+        time.sleep(1.2)
+
+        out6d = run_controller(19706, ["ls .", f'upload "{src6d}" "{dst6d}"', "ps", "ping"], c6d)
+        (c6d / "controller.log").write_text(out6d, encoding="utf-8")
+
+        audit_text = (c6d / "guard_audit.log").read_text(encoding="utf-8") if (c6d / "guard_audit.log").exists() else ""
+        deny_lines = [ln for ln in audit_text.splitlines() if "DENY(AUTO-TEST)" in ln]
+        deny_audit_cnt = len(deny_lines)
+        blocked_count = out6d.count("被防护监测软件拦截 (3)")
+        ok6_deny = (
+            sha256_file(dst6d) == orig6d_hash
+            and blocked_count == 3
+            and deny_audit_cnt == 3
+            and "[心跳]" in out6d
+        )
+    finally:
+        kill_proc_quiet(agent6d)
+        kill_proc_quiet(guard6d)
+        time.sleep(0.5)
+
+    c6a, root6a, src6a, dst6a = prepare_case_dir("case6b_v1_hook_v1_allow")
+    src6a_hash = sha256_file(src6a)
+    agent6a = guard6a = None
+    ok6_allow = False
+    allow_audit_cnt = -1
+    try:
+        agent6a = subprocess.Popen(
+            [str(BIN_DIR / "Agent.exe"), "--port", "19707", "--root", str(root6a), "--test-auto-consent"],
+            cwd=str(c6a),
+        )
+        time.sleep(0.8)
+        guard6a = subprocess.Popen(
+            [str(BIN_DIR / "Guard.exe"), "--auto-allow", "--inject", str(agent6a.pid), "--hook-mode", "v1"],
+            cwd=str(c6a),
+        )
+        time.sleep(1.2)
+
+        out6a = run_controller(19707, ["ls .", f'upload "{src6a}" "{dst6a}"', "ps", "ping"], c6a)
+        (c6a / "controller.log").write_text(out6a, encoding="utf-8")
+
+        audit_text = (c6a / "guard_audit.log").read_text(encoding="utf-8") if (c6a / "guard_audit.log").exists() else ""
+        allow_lines = [ln for ln in audit_text.splitlines() if "ALLOW(AUTO-TEST)" in ln]
+        allow_audit_cnt = len(allow_lines)
+        ok6_allow = (
+            sha256_file(dst6a) == src6a_hash
+            and "[回执-成功]" in out6a
+            and allow_audit_cnt == 3
+            and "[心跳]" in out6a
+        )
+    finally:
+        kill_proc_quiet(agent6a)
+        kill_proc_quiet(guard6a)
+        time.sleep(0.3)
+
+    ok6 = ok6_deny and ok6_allow
+    all_ok = all_ok and ok6
+    summary_lines.append(
+        f"[场景6 回归: Agent V1 + GuardHook V1 单次裁决] {'PASS' if ok6 else 'FAIL'} | "
+        f"deny_ok={ok6_deny} (audit_events={deny_audit_cnt}/3) | "
+        f"allow_ok={ok6_allow} (audit_events={allow_audit_cnt}/3)"
+    )
+
     summary_lines.append("")
-    summary_lines.append(f"总结论: {'ALL 5 SCENARIOS PASSED' if all_ok else 'SOME SCENARIOS FAILED'}")
+    summary_lines.append(f"总结论: {'ALL 6 SCENARIOS PASSED' if all_ok else 'SOME SCENARIOS FAILED'}")
     report_text = "\n".join(summary_lines) + "\n"
     (OUT_DIR / "验收记录.txt").write_text(report_text, encoding="utf-8")
     print(report_text)

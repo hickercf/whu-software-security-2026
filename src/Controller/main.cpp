@@ -474,95 +474,6 @@ bool CaptureRemoteScreen(SOCKET sock, uint32_t& next_req_id, const std::string& 
     return true;
 }
 
-bool StreamRemoteScreen(SOCKET sock, uint32_t& next_req_id, uint8_t fps, uint8_t quality,
-                        uint32_t frame_count, const std::string& output_dir) {
-    sec::ScreenStreamCtrlPayload ctrl{};
-    ctrl.enable = 1;
-    ctrl.fps = fps;
-    ctrl.jpeg_quality = quality;
-    const uint32_t stream_req_id = ++next_req_id;
-    if (!sec::SendPacket(sock, sec::CMD_SCREEN_STREAM_CTRL, stream_req_id,
-                         sec::SEC_STATUS_OK, &ctrl, sizeof(ctrl))) {
-        std::cout << "[错误] 发送实时屏幕流开启请求失败\n";
-        return false;
-    }
-    sec::PacketHeader rhdr{};
-    std::vector<uint8_t> payload;
-    if (!RecvExpectedResponse(sock, sec::CMD_SCREEN_STREAM_CTRL, stream_req_id, rhdr, payload) ||
-        rhdr.status != sec::SEC_STATUS_OK) {
-        std::cout << "[错误] 屏幕流开启被拒绝或失败: "
-                  << std::string(payload.begin(), payload.end()) << "\n";
-        return false;
-    }
-    std::cout << "[屏幕流] 已开启，等待 " << frame_count << " 帧...\n";
-    const std::wstring wide_dir = sec::Utf8ToWide(output_dir);
-    CreateDirectoryW(wide_dir.c_str(), nullptr);
-    bool ok = true;
-    uint32_t received = 0;
-    while (received < frame_count) {
-        sec::PacketHeader hdr{};
-        std::vector<uint8_t> body;
-        if (!sec::RecvPacket(sock, hdr, body)) {
-            std::cout << "[错误] 等待屏幕帧时连接断开\n";
-            ok = false;
-            break;
-        }
-        if (hdr.cmd == sec::CMD_SCREEN_FRAME && hdr.req_id == stream_req_id) {
-            if (hdr.status != sec::SEC_STATUS_OK) {
-                std::cout << "[错误] 屏幕流抓取失败: " << std::string(body.begin(), body.end()) << "\n";
-                ok = false;
-                break;
-            }
-            if (body.size() < sizeof(sec::ScreenFrameHeader)) {
-                ok = false;
-                break;
-            }
-            sec::ScreenFrameHeader frame{};
-            std::memcpy(&frame, body.data(), sizeof(frame));
-            if (sizeof(frame) + frame.jpeg_size != body.size()) {
-                ok = false;
-                break;
-            }
-            char name[64]{};
-            std::snprintf(name, sizeof(name), "frame_%04u.jpg", received);
-            const std::string file_path = output_dir + "\\" + name;
-            if (!WriteJpegFile(file_path, body.data() + sizeof(frame), frame.jpeg_size)) {
-                ok = false;
-                break;
-            }
-            ++received;
-            std::cout << "  帧 " << received << "/" << frame_count << " " << frame.width
-                      << "x" << frame.height << " JPEG=" << frame.jpeg_size << "B\n";
-        } else {
-            std::cout << "[屏幕流] 跳过异步消息 cmd=0x" << std::hex << hdr.cmd
-                      << std::dec << " req_id=" << hdr.req_id << "\n";
-        }
-    }
-
-    sec::ScreenStreamCtrlPayload stop{};
-    stop.enable = 0;
-    const uint32_t stop_req_id = ++next_req_id;
-    if (!sec::SendPacket(sock, sec::CMD_SCREEN_STREAM_CTRL, stop_req_id,
-                         sec::SEC_STATUS_OK, &stop, sizeof(stop))) {
-        return false;
-    }
-    // 停止回执可能排在几帧已发送的屏幕帧之后，持续读到匹配的停止回执。
-    while (true) {
-        sec::PacketHeader hdr{};
-        std::vector<uint8_t> body;
-        if (!sec::RecvPacket(sock, hdr, body)) return false;
-        if (hdr.cmd == sec::CMD_SCREEN_STREAM_CTRL && hdr.req_id == stop_req_id) {
-            std::cout << "[屏幕流] 已停止: " << std::string(body.begin(), body.end()) << "\n";
-            break;
-        }
-        if (hdr.cmd != sec::CMD_SCREEN_FRAME) {
-            std::cout << "[屏幕流] 停止阶段跳过消息 cmd=0x" << std::hex << hdr.cmd
-                      << std::dec << "\n";
-        }
-    }
-    return ok && received == frame_count;
-}
-
 bool SendRemoteMouse(SOCKET sock, uint32_t& next_req_id, const std::string& action,
                      uint16_t x, uint16_t y, int16_t wheel) {
     sec::MouseEventPayload mouse{};
@@ -595,25 +506,6 @@ bool SendRemoteMouse(SOCKET sock, uint32_t& next_req_id, const std::string& acti
               << " | " << sec::StatusToString(rhdr.status) << " | "
               << std::string(body.begin(), body.end()) << "\n";
     return rhdr.status == sec::SEC_STATUS_OK;
-}
-
-bool StreamRemoteScreenPoll(SOCKET sock, uint32_t& next_req_id, uint8_t fps, uint8_t quality,
-                            uint32_t frame_count, const std::string& output_dir) {
-    // 服务端异步推送线程在当前迭代中不启用。实时预览由管理端定速发起单次截屏，
-    // 每帧仍走同一个 CMD_SCREEN_CAPTURE_REQ / FRAME 和 Guard 裁决。
-    (void)quality;
-    const std::wstring wide_dir = sec::Utf8ToWide(output_dir);
-    CreateDirectoryW(wide_dir.c_str(), nullptr);
-    const DWORD interval = 1000 / (fps == 0 ? 2 : fps);
-    for (uint32_t i = 0; i < frame_count; ++i) {
-        char name[64]{};
-        std::snprintf(name, sizeof(name), "frame_%04u.jpg", i);
-        const std::string path = output_dir + "\\" + name;
-        if (!CaptureRemoteScreen(sock, next_req_id, path)) return false;
-        if (i + 1 < frame_count) Sleep(interval);
-    }
-    std::cout << "[屏幕流] 逐帧预览完成，共 " << frame_count << " 帧\n";
-    return true;
 }
 
 bool CaptureKeylogFor(SOCKET sock, uint32_t& next_req_id, DWORD seconds,
@@ -694,7 +586,6 @@ void PrintUsage() {
               << "  pstart <命令行>                    -- 在被管理端启动新进程 (如 pstart notepad.exe)\n"
               << "  pkill <PID>                        -- 结束被管理端指定 PID 进程\n"
               << "  screen <本地jpg路径>               -- 单次截屏并保存 JPEG\n"
-              << "  stream <fps> <质量> <帧数> <目录>    -- 测试实时屏幕流，保存指定帧数后停止\n"
               << "  mouse <move|ldown|lup|rdown|rup|wheel> <x> <y> [滚轮量] -- 远程鼠标输入\n"
               << "  klog <秒数> [保存路径]              -- 开启键盘记录一段时间并保存收到的日志\n"
               << "  ping                               -- 发送心跳检查会话状态\n"
@@ -747,7 +638,7 @@ int main(int argc, char** argv) {
         else if (key == "--note") note = argv[++i];
     }
 
-    std::cout << "=== 软件安全大作业 - Controller 管理端 (Stage 1) ===\n";
+    std::cout << "=== 软件安全大作业 - Controller 管理端 ===\n";
     std::cout << "目标被管理端: " << target_ip << ":" << target_port << "\n";
     std::cout << "正在发起正向 TCP 连接...\n";
 

@@ -1,0 +1,36 @@
+=== 软件安全大作业 - Controller 管理端 ===
+目标被管理端: 127.0.0.1:19706
+正在发起正向 TCP 连接...
+[授权响应] req_id=1 | 状态=已送达，等待被管理端确认 (1) | 主机=枫的天选 | 说明=请求已送达被管理端，等待用户确认 (session_id=1)
+>>> 提示：请在被管理端弹窗上点击【允许】或【拒绝】（此时关闭本窗口可测试等待期断连关窗）...
+[授权响应] req_id=1 | 状态=成功 / 会话已获准 (0) | 主机=枫的天选 | 说明=被管理端已允许连接，进入正被管理状态 (session_id=1)
+
+>>> 已进入【正被管理】会话！输入 help 查看命令。
+
+可用命令 (P0 文件管理 + 进程控制 / P1 屏幕与键盘):
+  ls [相对目录]                      -- 浏览实验根目录或子目录一层（默认 "."）
+  upload <本地源文件> <远程目标路径>   -- 上传并覆盖指定目标文件
+  download <远程相对路径> <本地路径>   -- 从实验根目录下载文件并原子保存
+  exec <远程相对可执行路径>           -- 执行实验根目录内的可执行文件
+  ps                                 -- 获取被管理端当前进程列表
+  pstart <命令行>                    -- 在被管理端启动新进程 (如 pstart notepad.exe)
+  pkill <PID>                        -- 结束被管理端指定 PID 进程
+  screen <本地jpg路径>               -- 单次截屏并保存 JPEG
+  mouse <move|ldown|lup|rdown|rup|wheel> <x> <y> [滚轮量] -- 远程鼠标输入
+  klog <秒数> [保存路径]              -- 开启键盘记录一段时间并保存收到的日志
+  ping                               -- 发送心跳检查会话状态
+  disconnect                         -- 主动断开当前管理会话
+  help                               -- 显示帮助
+
+controller> [管理端] 发起目录浏览请求 | req_id=2 | 相对目录=.
+[回执-失败/拒绝] req_id=2 | 请求目录=. | 状态=被防护监测软件拦截 (3) | 原因=session_id=1 | req_id=2 | GuardHook拦截(Guard用户拒绝)
+
+controller> [管理端] 发起文件上传/覆盖请求 | req_id=3 | 本地=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case6a_v1_hook_v1_deny\source.txt -> 远程=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case6a_v1_hook_v1_deny\target.txt (33 字节)
+[回执] req_id=3 | 状态=被防护监测软件拦截 (3) | 详情=session_id=1 | req_id=3 | GuardHook拦截(Guard用户拒绝)
+
+controller> [管理端] 发起进程列表查询 | req_id=4
+[回执-失败/拒绝] req_id=4 | 状态=被防护监测软件拦截 (3) | 原因=session_id=1 | req_id=4 | GuardHook拦截(Guard用户拒绝)
+
+controller> [心跳] req_id=5 | 状态=成功 / 会话已获准
+
+controller> [管理端] 已发送 CMD_DISCONNECT 并断开连接。

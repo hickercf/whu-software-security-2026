@@ -1,0 +1,357 @@
+=== 软件安全大作业 - Controller 管理端 ===
+目标被管理端: 127.0.0.1:19707
+正在发起正向 TCP 连接...
+[授权响应] req_id=1 | 状态=已送达，等待被管理端确认 (1) | 主机=枫的天选 | 说明=请求已送达被管理端，等待用户确认 (session_id=1)
+>>> 提示：请在被管理端弹窗上点击【允许】或【拒绝】（此时关闭本窗口可测试等待期断连关窗）...
+[授权响应] req_id=1 | 状态=成功 / 会话已获准 (0) | 主机=枫的天选 | 说明=被管理端已允许连接，进入正被管理状态 (session_id=1)
+
+>>> 已进入【正被管理】会话！输入 help 查看命令。
+
+可用命令 (P0 文件管理 + 进程控制 / P1 屏幕与键盘):
+  ls [相对目录]                      -- 浏览实验根目录或子目录一层（默认 "."）
+  upload <本地源文件> <远程目标路径>   -- 上传并覆盖指定目标文件
+  download <远程相对路径> <本地路径>   -- 从实验根目录下载文件并原子保存
+  exec <远程相对可执行路径>           -- 执行实验根目录内的可执行文件
+  ps                                 -- 获取被管理端当前进程列表
+  pstart <命令行>                    -- 在被管理端启动新进程 (如 pstart notepad.exe)
+  pkill <PID>                        -- 结束被管理端指定 PID 进程
+  screen <本地jpg路径>               -- 单次截屏并保存 JPEG
+  mouse <move|ldown|lup|rdown|rup|wheel> <x> <y> [滚轮量] -- 远程鼠标输入
+  klog <秒数> [保存路径]              -- 开启键盘记录一段时间并保存收到的日志
+  ping                               -- 发送心跳检查会话状态
+  disconnect                         -- 主动断开当前管理会话
+  help                               -- 显示帮助
+
+controller> [管理端] 发起目录浏览请求 | req_id=2 | 相对目录=.
+[回执-成功] req_id=2 | 状态=0 | 当前目录=. | 条目数=4 | 更新时间(UTC)=2026-12-29 03:03:55.076Z
+  类型  | 大小(字节)   | 修改时间(UTC)            | 名称
+  ------+--------------+--------------------------+------------------------------
+  目录  | —          | 2026-12-29 03:03:53.053Z | 子目录
+  目录  | —          | 2026-12-29 03:03:53.053Z | 空目录
+  文件  | 5            | 2026-12-29 03:03:53.053Z | 课程 说明.txt
+  文件  | 0            | 2026-12-29 03:03:53.053Z | 零字节.txt
+
+controller> [管理端] 发起文件上传/覆盖请求 | req_id=3 | 本地=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case6b_v1_hook_v1_allow\source.txt -> 远程=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case6b_v1_hook_v1_allow\target.txt (33 字节)
+[回执] req_id=3 | 状态=成功 / 会话已获准 (0) | 详情=session_id=1 | req_id=3 | 文件写入完成: D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case6b_v1_hook_v1_allow\target.txt (33 字节)
+
+controller> [管理端] 发起进程列表查询 | req_id=4
+[回执-成功] req_id=4 | 状态=0 | 进程总数=313 | 快照时间(UTC)=2026-12-29 03:03:55.082Z
+  PID      | PPID     | 进程名                        | 镜像路径
+  ---------+----------+-------------------------------+------------------------------
+  0        | 0        | [System Process]              | —
+  4        | 0        | System                        | —
+  8        | 2400     | svchost.exe                   | —
+  432      | 4        | Secure System                 | —
+  472      | 4        | Registry                      | —
+  1696     | 4        | smss.exe                      | —
+  2172     | 1896     | csrss.exe                     | —
+  2280     | 1896     | wininit.exe                   | —
+  2288     | 2272     | csrss.exe                     | —
+  2328     | 2400     | svchost.exe                   | —
+  2376     | 2272     | winlogon.exe                  | —
+  2400     | 2280     | services.exe                  | —
+  2432     | 2280     | LsaIso.exe                    | —
+  2440     | 2280     | lsass.exe                     | —
+  2536     | 2280     | fontdrvhost.exe               | —
+  2544     | 2376     | fontdrvhost.exe               | —
+  2560     | 2400     | svchost.exe                   | —
+  2644     | 2400     | svchost.exe                   | —
+  2680     | 2400     | WUDFHost.exe                  | —
+  2732     | 2400     | svchost.exe                   | —
+  2796     | 2400     | svchost.exe                   | —
+  2940     | 2376     | dwm.exe                       | —
+  3020     | 14508    | PING.EXE                      | C:\Windows\System32\PING.EXE
+  3024     | 2400     | WUDFHost.exe                  | —
+  3056     | 2400     | svchost.exe                   | —
+  3152     | 2400     | svchost.exe                   | —
+  3160     | 2400     | svchost.exe                   | —
+  3240     | 7752     | PING.EXE                      | C:\Windows\System32\PING.EXE
+  3252     | 2400     | svchost.exe                   | —
+  3280     | 2400     | svchost.exe                   | —
+  3288     | 2400     | svchost.exe                   | —
+  3296     | 2400     | svchost.exe                   | —
+  3308     | 2400     | svchost.exe                   | —
+  3316     | 2400     | svchost.exe                   | —
+  3460     | 2400     | svchost.exe                   | —
+  3472     | 2400     | IntelCpHDCPSvc.exe            | —
+  3492     | 2400     | svchost.exe                   | —
+  3512     | 2400     | svchost.exe                   | —
+  3588     | 2400     | svchost.exe                   | —
+  3760     | 7928     | XboxService.exe               | C:\Program Files\XboxService\x64\XboxService.exe
+  3800     | 23756    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  3920     | 2400     | svchost.exe                   | —
+  3964     | 7500     | NgcIso.exe                    | —
+  3996     | 2400     | svchost.exe                   | —
+  4112     | 2400     | svchost.exe                   | —
+  4136     | 28264    | python3.12.exe                | C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\python3.12.exe
+  4168     | 7652     | nvcontainer.exe               | C:\Program Files\NVIDIA Corporation\NvContainer\nvcontainer.exe
+  4204     | 2400     | svchost.exe                   | —
+  4212     | 2400     | svchost.exe                   | —
+  4220     | 2400     | svchost.exe                   | —
+  4476     | 2400     | svchost.exe                   | —
+  4560     | 2400     | svchost.exe                   | —
+  4676     | 2400     | svchost.exe                   | —
+  4720     | 2644     | MicrosoftStartFeedProvider.ex | C:\Program Files\WindowsApps\Microsoft.StartExperiencesApp_1.398.10.0_x64__8wekyb3d8bbwe\MicrosoftStartFeedProvider\MicrosoftStartFeedProvider.exe
+  4744     | 2400     | NVDisplay.Container.exe       | —
+  4776     | 2400     | AsusCertService.exe           | —
+  4784     | 2400     | svchost.exe                   | —
+  4848     | 2400     | svchost.exe                   | —
+  4856     | 2400     | svchost.exe                   | —
+  4864     | 2400     | svchost.exe                   | —
+  4952     | 4        | Memory Compression            | —
+  5000     | 2400     | svchost.exe                   | —
+  5060     | 2400     | svchost.exe                   | —
+  5116     | 2400     | svchost.exe                   | —
+  5260     | 6664     | ShellHost.exe                 | C:\Windows\System32\ShellHost.exe
+  5280     | 2400     | svchost.exe                   | —
+  5396     | 2400     | svchost.exe                   | —
+  5404     | 2400     | svchost.exe                   | —
+  5652     | 2400     | svchost.exe                   | —
+  5736     | 2400     | svchost.exe                   | —
+  5772     | 2400     | svchost.exe                   | —
+  5876     | 2400     | svchost.exe                   | —
+  5900     | 4744     | NVDisplay.Container.exe       | —
+  5984     | 2400     | svchost.exe                   | —
+  6016     | 2400     | AsusOptimization.exe          | —
+  6036     | 2400     | svchost.exe                   | —
+  6276     | 2644     | WmiPrvSE.exe                  | —
+  6380     | 2400     | svchost.exe                   | —
+  6400     | 2644     | WmiPrvSE.exe                  | —
+  6536     | 2400     | svchost.exe                   | —
+  6552     | 2644     | ApplicationFrameHost.exe      | C:\Windows\System32\ApplicationFrameHost.exe
+  6576     | 4136     | Guard.exe                     | D:\课程大作业项目\软件安全大作业\bin\x64\Guard.exe
+  6600     | 2400     | spoolsv.exe                   | —
+  6640     | 4676     | audiodg.exe                   | C:\Windows\System32\audiodg.exe
+  6664     | 3512     | sihost.exe                    | C:\Windows\System32\sihost.exe
+  6772     | 2400     | svchost.exe                   | —
+  6784     | 2400     | svchost.exe                   | —
+  6792     | 2400     | svchost.exe                   | —
+  6860     | 6016     | AsusOptimizationStartupTask.e | C:\Windows\System32\DriverStore\FileRepository\asussci2.inf_amd64_9dcdc4a5c38592f7\ASUSOptimization\AsusOptimizationStartupTask.exe
+  6932     | 2400     | svchost.exe                   | —
+  7056     | 2400     | svchost.exe                   | —
+  7204     | 2400     | svchost.exe                   | —
+  7244     | 12808    | PresentMonService.exe         | —
+  7332     | 2400     | svchost.exe                   | C:\Windows\System32\svchost.exe
+  7360     | 2400     | AsusAppService.exe            | —
+  7380     | 2400     | svchost.exe                   | —
+  7388     | 2400     | AsusPTPService.exe            | —
+  7408     | 2400     | AsusSwitch.exe                | —
+  7420     | 7244     | conhost.exe                   | —
+  7428     | 2400     | ArmouryCrateControlInterface. | —
+  7444     | 2400     | ArmouryCrate.Service.exe      | —
+  7500     | 2400     | svchost.exe                   | —
+  7508     | 2400     | AsusSystemDiagnosis.exe       | —
+  7540     | 28440    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  7544     | 2400     | AsusSoftwareManager.exe       | —
+  7564     | 2400     | AsusSystemAnalysis.exe        | —
+  7576     | 2400     | DAX3API.exe                   | —
+  7584     | 2400     | FlClashHelperService.exe      | —
+  7604     | 2400     | OfficeClickToRun.exe          | —
+  7612     | 2400     | IpOverUsbSvc.exe              | —
+  7620     | 2400     | DtsHPXV2Apo4Service.exe       | —
+  7636     | 2400     | GameInputRedistService.exe    | —
+  7644     | 2400     | jhi_service.exe               | —
+  7652     | 2400     | nvcontainer.exe               | —
+  7660     | 2400     | IntelAudioService.exe         | —
+  7668     | 2400     | svchost.exe                   | —
+  7676     | 2400     | ROGLiveService.exe            | —
+  7684     | 2400     | logi_lamparray_service.AMD64. | —
+  7692     | 2400     | GameSDK.exe                   | —
+  7724     | 2400     | svchost.exe                   | —
+  7732     | 2400     | updater.exe                   | —
+  7756     | 2400     | svchost.exe                   | —
+  7768     | 2400     | lghub_updater.exe             | —
+  7776     | 2400     | LightingService.exe           | —
+  7784     | 2400     | MSOfficePLUSService.exe       | —
+  7796     | 2400     | RtkAudUService64.exe          | —
+  7812     | 2400     | MpDefenderCoreService.exe     | —
+  7824     | 2400     | vmware-usbarbitrator64.exe    | —
+  7832     | 2400     | ThunderboltService.exe        | —
+  7848     | 2400     | RstMwService.exe              | —
+  7856     | 2400     | wslservice.exe                | —
+  7868     | 2400     | svchost.exe                   | —
+  7876     | 2400     | vmware-authd.exe              | —
+  7884     | 2400     | sqlwriter.exe                 | —
+  7896     | 2400     | TbtP2pShortcutService.exe     | —
+  7912     | 2400     | MsMpEng.exe                   | —
+  7920     | 2400     | svchost.exe                   | —
+  7928     | 2400     | XboxService.exe               | —
+  7988     | 2400     | vmnat.exe                     | —
+  8008     | 2400     | WMIRegistrationService.exe    | —
+  8016     | 2400     | vmnetdhcp.exe                 | —
+  8032     | 7584     | FlClashCore.exe               | —
+  8056     | 2400     | ipfsvc.exe                    | —
+  8064     | 2400     | ToDesk.exe                    | —
+  8400     | 8032     | conhost.exe                   | —
+  8444     | 2400     | ipf_uf.exe                    | —
+  8456     | 2400     | svchost.exe                   | —
+  8496     | 7752     | conhost.exe                   | C:\Windows\System32\conhost.exe
+  8684     | 7636     | GameInputRedistService.exe    | C:\Program Files\Microsoft GameInput\x64\GameInputRedistService.exe
+  8696     | 2644     | ChsIME.exe                    | —
+  8952     | 7544     | AsusSoftwareManagerAgent.exe  | C:\Windows\System32\DriverStore\FileRepository\asussci2.inf_amd64_9dcdc4a5c38592f7\ASUSSoftwareManager\AsusSoftwareManagerAgent.exe
+  9084     | 23944    | asus_framework.exe            | C:\Program Files (x86)\ASUS\ArmouryDevice\asus_framework.exe
+  9092     | 2400     | svchost.exe                   | C:\Windows\System32\svchost.exe
+  9160     | 2400     | svchost.exe                   | —
+  9312     | 14112    | cmd.exe                       | C:\Windows\System32\cmd.exe
+  9968     | 2400     | svchost.exe                   | —
+  10012    | 7652     | nvcontainer.exe               | C:\Program Files\NVIDIA Corporation\NvContainer\nvcontainer.exe
+  10220    | 15308    | ACE-Tray.exe                  | C:\Program Files\AntiCheatExpert\ACE-Tray.exe
+  10404    | 26468    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  10500    | 2400     | svchost.exe                   | —
+  10576    | 15092    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  10788    | 7756     | AggregatorHost.exe            | —
+  11268    | 6928     | PING.EXE                      | C:\Windows\System32\PING.EXE
+  11312    | 15308    | AacAmbientLighting.exe        | C:\Program Files\ASUS\AacAmbientHal\AacAmbientLighting.exe
+  11340    | 14112    | cmd.exe                       | C:\Windows\System32\cmd.exe
+  11660    | 2400     | svchost.exe                   | —
+  11924    | 8444     | ipf_helper.exe                | C:\Windows\System32\DriverStore\FileRepository\ipf_cpu.inf_amd64_b25cc008923a9297\ipf_helper.exe
+  12100    | 2400     | svchost.exe                   | —
+  12108    | 2400     | svchost.exe                   | —
+  12116    | 14696    | PING.EXE                      | C:\Windows\System32\PING.EXE
+  12176    | 6016     | AsusHotkey.exe                | —
+  12240    | 14112    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  12388    | 2400     | WUDFHost.exe                  | —
+  12396    | 15092    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  12512    | 5984     | wlanext.exe                   | —
+  12556    | 2400     | svchost.exe                   | —
+  12644    | 2400     | WUDFHost.exe                  | —
+  12668    | 2644     | SearchHost.exe                | C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe
+  12752    | 14816    | PING.EXE                      | C:\Windows\System32\PING.EXE
+  12800    | 2400     | MSPCManagerService.exe        | C:\Program Files\WindowsApps\Microsoft.MicrosoftPCManager_3.23.7.0_x64__8wekyb3d8bbwe\PCManager\MSPCManagerService.exe
+  12808    | 2400     | IntelGraphicsSoftware.Service | —
+  12816    | 2400     | codex-windows-sandbox-service | —
+  12824    | 2400     | gamingservicesnet.exe         | —
+  12832    | 2400     | gamingservices.exe            | —
+  12932    | 2400     | Intel_PIE_Service.exe         | —
+  13056    | 2400     | WUDFHost.exe                  | —
+  13152    | 2400     | svchost.exe                   | C:\Windows\System32\svchost.exe
+  13316    | 2400     | svchost.exe                   | C:\Windows\System32\svchost.exe
+  13512    | 2400     | svchost.exe                   | C:\Windows\System32\svchost.exe
+  13572    | 2400     | svchost.exe                   | —
+  13660    | 3252     | AcPowerNotification.exe       | C:\Program Files (x86)\ASUS\ArmouryDevice\dll\AcPowerNotification\AcPowerNotification.exe
+  13668    | 14112    | colab-mcp.exe                 | C:\Users\123\.local\bin\colab-mcp.exe
+  13672    | 3760     | GameInputRawInputProxy.exe    | C:\Program Files\Microsoft GameInput\x64\GameInputRawInputProxy.exe
+  13692    | 3252     | ASUS_WDL_Helper.exe           | C:\Program Files\ASUS\ASUS WDL Helper\ASUS_WDL_Helper.exe
+  13716    | 3252     | ASUSSmartDisplayControl.exe   | C:\Program Files (x86)\ASUS\ASUS Smart Display Control\ASUSSmartDisplayControl.exe
+  13764    | 3252     | taskhostw.exe                 | C:\Windows\System32\taskhostw.exe
+  13788    | 3252     | AsMonitorControl.exe          | C:\Program Files\ASUS\ASUS Monitor Control\AsMonitorControl.exe
+  13928    | 3252     | AsHotplugCtrl.exe             | C:\Program Files\ASUS\ASUS Hotplug Controller\AsHotplugCtrl.exe
+  13972    | 2400     | HuyaSvc.exe                   | —
+  13976    | 2400     | svchost.exe                   | —
+  14112    | 15092    | language_server.exe           | C:\Users\123\AppData\Local\Programs\antigravity\resources\bin\language_server.exe
+  14184    | 2400     | svchost.exe                   | —
+  14224    | 2644     | rundll32.exe                  | C:\Windows\System32\rundll32.exe
+  14264    | 2400     | SearchIndexer.exe             | —
+  14548    | 15308    | FlClash.exe                   | C:\Program Files\FlClash\FlClash.exe
+  14600    | 23756    | PING.EXE                      | C:\Windows\System32\PING.EXE
+  14688    | 13748    | ArmourySocketServer.exe       | C:\Program Files (x86)\ASUS\ArmouryDevice\dll\ArmourySocketServer\ArmourySocketServer.exe
+  14764    | 2400     | svchost.exe                   | —
+  14896    | 2400     | svchost.exe                   | —
+  15092    | 15308    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  15160    | 15092    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  15252    | 2400     | svchost.exe                   | —
+  15268    | 2400     | svchost.exe                   | —
+  15288    | 2400     | svchost.exe                   | —
+  15308    | 15124    | explorer.exe                  | C:\Windows\explorer.exe
+  15612    | 2644     | StartMenuExperienceHost.exe   | C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe
+  15632    | 7576     | DAX3API.exe                   | —
+  15736    | 2400     | svchost.exe                   | —
+  15796    | 6664     | CrossDeviceResume.exe         | C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\CrossDeviceResume.exe
+  15968    | 7812     | DefenderAiPlatformHost.exe    | —
+  16076    | 14696    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  16628    | 6928     | conhost.exe                   | C:\Windows\System32\conhost.exe
+  16808    | 16832    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  16832    | 7444     | ArmouryCrate.UserSessionHelpe | C:\Program Files\ASUS\ARMOURY CRATE Service\ArmouryCrate.UserSessionHelper.exe
+  16868    | 2644     | PhoneExperienceHost.exe       | C:\Program Files\WindowsApps\Microsoft.YourPhone_1.26112.114.0_x64__8wekyb3d8bbwe\PhoneExperienceHost.exe
+  16932    | 14508    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  17044    | 2400     | svchost.exe                   | —
+  17332    | 2644     | CrossDeviceService.exe        | C:\Program Files\WindowsApps\MicrosoftWindows.CrossDevice_1.26102.73.0_x64__cw5n1h2txyewy\CrossDeviceService.exe
+  17784    | 7652     | nvcontainer.exe               | —
+  18104    | 11340    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  18156    | 2644     | RtkAudUService64.exe          | C:\Windows\System32\DriverStore\FileRepository\realtekservice.inf_amd64_204a67ead1d23487\RtkAudUService64.exe
+  18444    | 2644     | WidgetBoard.exe               | C:\Program Files\WindowsApps\MicrosoftWindows.Client.WebExperience_526.28801.60.0_x64__cw5n1h2txyewy\WidgetBoard.exe
+  18604    | 2644     | RuntimeBroker.exe             | C:\Windows\System32\RuntimeBroker.exe
+  18632    | 2400     | svchost.exe                   | —
+  18716    | 2644     | RuntimeBroker.exe             | C:\Windows\System32\RuntimeBroker.exe
+  18724    | 2400     | svchost.exe                   | C:\Windows\System32\svchost.exe
+  18916    | 2644     | unsecapp.exe                  | —
+  18964    | 7652     | nvcontainer.exe               | C:\Program Files\NVIDIA Corporation\NvContainer\nvcontainer.exe
+  19040    | 2400     | svchost.exe                   | —
+  19264    | 2400     | svchost.exe                   | —
+  19276    | 2400     | svchost.exe                   | —
+  19348    | 8064     | ToDesk.exe                    | D:\ToDesk\ToDesk.exe
+  19644    | 14112    | cmd.exe                       | C:\Windows\System32\cmd.exe
+  19724    | 2644     | ArmouryCrate.exe              | C:\Program Files\WindowsApps\B9ECED6F.ArmouryCrate_6.7.6.0_x64__qmba6cd70vzyy\ArmouryCrate.exe
+  19760    | 15092    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  19840    | 2400     | svchost.exe                   | —
+  20108    | 2644     | smartscreen.exe               | C:\Windows\System32\smartscreen.exe
+  20316    | 21856    | msedgewebview2.exe            | C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.4402.78\msedgewebview2.exe
+  20424    | 9312     | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  20964    | 2644     | ShellExperienceHost.exe       | C:\Windows\SystemApps\ShellExperienceHost_cw5n1h2txyewy\ShellExperienceHost.exe
+  21176    | 5876     | WMIADAP.exe                   | —
+  21188    | 15092    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  21260    | 4136     | Agent.exe                     | D:\课程大作业项目\软件安全大作业\bin\x64\Agent.exe
+  21280    | 2644     | RuntimeBroker.exe             | C:\Windows\System32\RuntimeBroker.exe
+  21416    | 2400     | svchost.exe                   | —
+  21856    | 12668    | msedgewebview2.exe            | C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.4402.78\msedgewebview2.exe
+  21908    | 21856    | msedgewebview2.exe            | C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.4402.78\msedgewebview2.exe
+  21988    | 12808    | IntelGraphicsSoftware.Service | —
+  21996    | 21988    | conhost.exe                   | —
+  22008    | 2644     | LockApp.exe                   | C:\Windows\SystemApps\Microsoft.LockApp_cw5n1h2txyewy\LockApp.exe
+  22300    | 7652     | nvsphelper64.exe              | C:\Program Files\NVIDIA Corporation\NVIDIA App\ShadowPlay\nvsphelper64.exe
+  22320    | 4560     | ctfmon.exe                    | C:\Windows\System32\ctfmon.exe
+  22436    | 10012    | NVIDIA Overlay.exe            | C:\Program Files\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA Overlay.exe
+  22444    | 14816    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  22588    | 21856    | msedgewebview2.exe            | C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.4402.78\msedgewebview2.exe
+  22672    | 21856    | msedgewebview2.exe            | C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.4402.78\msedgewebview2.exe
+  22796    | 2644     | RuntimeBroker.exe             | C:\Windows\System32\RuntimeBroker.exe
+  22820    | 2644     | ChsIME.exe                    | C:\Windows\System32\InputMethod\CHS\ChsIME.exe
+  22936    | 2400     | nvfvsdksvc_x64.exe            | —
+  23136    | 21856    | msedgewebview2.exe            | C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.4402.78\msedgewebview2.exe
+  23516    | 21856    | msedgewebview2.exe            | C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.4402.78\msedgewebview2.exe
+  23584    | 22436    | NVIDIA Overlay.exe            | C:\Program Files\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA Overlay.exe
+  23620    | 22436    | NVIDIA Overlay.exe            | C:\Program Files\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA Overlay.exe
+  23732    | 22936    | FvContainer.System.exe        | —
+  23848    | 22436    | NVIDIA Overlay.exe            | C:\Program Files\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA Overlay.exe
+  23876    | 2644     | WidgetService.exe             | C:\Program Files\WindowsApps\Microsoft.WidgetsPlatformRuntime_1.6.23.0_x64__8wekyb3d8bbwe\WidgetService\WidgetService.exe
+  23916    | 2400     | svchost.exe                   | —
+  23944    | 14688    | asus_framework.exe            | C:\Program Files (x86)\ASUS\ArmouryDevice\asus_framework.exe
+  23972    | 2400     | svchost.exe                   | —
+  24236    | 2400     | svchost.exe                   | C:\Windows\System32\svchost.exe
+  24388    | 22436    | NVIDIA Overlay.exe            | C:\Program Files\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA Overlay.exe
+  24812    | 7912     | DefenderSessionHelper.exe     | C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26110.10-0\DefenderSessionHelper.exe
+  24840    | 2644     | RuntimeBroker.exe             | C:\Windows\System32\RuntimeBroker.exe
+  25248    | 22936    | FvContainer.exe               | C:\Program Files\NVIDIA Corporation\FrameViewSDK\FvContainer\FvContainer.exe
+  25280    | 2400     | NisSrv.exe                    | —
+  25576    | 3252     | taskhostw.exe                 | C:\Windows\System32\taskhostw.exe
+  25624    | 22936    | PresentMon_x64.exe            | —
+  25664    | 22936    | nvrla.exe                     | C:\Program Files\NVIDIA Corporation\FrameViewSDK\bin\nvrla.exe
+  25728    | 23944    | asus_framework.exe            | C:\Program Files (x86)\ASUS\ArmouryDevice\asus_framework.exe
+  25756    | 4136     | Controller.exe                | D:\课程大作业项目\软件安全大作业\bin\x64\Controller.exe
+  26228    | 19644    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  26344    | 2644     | TextInputHost.exe             | C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\TextInputHost.exe
+  26444    | 15308    | lghub_system_tray.exe         | C:\Program Files\LGHUB\system_tray\lghub_system_tray.exe
+  26484    | 26520    | AsusOSD.exe                   | C:\Program Files\WindowsApps\B9ECED6F.ASUSPCAssistant_4.0.85.0_x64__qmba6cd70vzyy\HwAdjustPage\ATK Package\AsusOSD.exe
+  26504    | 26444    | lghub_agent.exe               | C:\Program Files\LGHUB\lghub_agent.exe
+  27036    | 3252     | RtkAudUService64.exe          | C:\Windows\System32\DriverStore\FileRepository\realtekservice.inf_amd64_204a67ead1d23487\RtkAudUService64.exe
+  27256    | 7768     | logi_crashpad_handler.exe     | —
+  27348    | 26504    | logi_crashpad_handler.exe     | C:\Program Files\LGHUB\logi_crashpad_handler.exe
+  27412    | 2644     | unsecapp.exe                  | C:\Windows\System32\wbem\unsecapp.exe
+  27668    | 13668    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  27708    | 13668    | python.exe                    | C:\Users\123\AppData\Roaming\uv\tools\colab-mcp\Scripts\python.exe
+  27720    | 27708    | python.exe                    | C:\Users\123\AppData\Roaming\uv\python\cpython-3.13.13-windows-x86_64-none\python.exe
+  27788    | 15092    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  27796    | 15092    | Antigravity.exe               | C:\Users\123\AppData\Local\Programs\antigravity\Antigravity.exe
+  27912    | 2400     | SecurityHealthService.exe     | —
+  27932    | 14112    | node.exe                      | C:\Program Files\nodejs\node.exe
+  27988    | 14112    | node.exe                      | C:\Program Files\nodejs\node.exe
+  28020    | 26468    | PING.EXE                      | C:\Windows\System32\PING.EXE
+  28264    | 14112    | powershell.exe                | C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+  28392    | 27932    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  28408    | 28440    | gdrive-1015343799.exe         | C:\Users\123\.gemini\antigravity\plugin_data\gdrive\bin\gdrive-1015343799.exe
+  28420    | 27988    | conhost.exe                   | C:\Windows\System32\conhost.exe
+  28440    | 14112    | cmd.exe                       | C:\Windows\System32\cmd.exe
+
+controller> [心跳] req_id=5 | 状态=成功 / 会话已获准
+
+controller> [管理端] 已发送 CMD_DISCONNECT 并断开连接。
