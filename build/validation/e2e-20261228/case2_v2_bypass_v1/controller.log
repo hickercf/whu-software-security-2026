@@ -25,8 +25,8 @@
 controller> [管理端] 发起文件上传/覆盖请求 | req_id=2 | 本地=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case2_v2_bypass_v1\source.txt -> 远程=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case2_v2_bypass_v1\target.txt (33 字节)
 [回执] req_id=2 | 状态=成功 / 会话已获准 (0) | 详情=V2 原生 NtCreateFile/NtWriteFile 写入完成: D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case2_v2_bypass_v1\target.txt
 
-controller> [管理端] 发起结束进程请求 | req_id=3 | 目标 PID=6928
-[回执] req_id=3 | 状态=成功 / 会话已获准 (0) | 详情=session_id=1 | req_id=3 | 目标进程已通过 V2 NtTerminateProcess 结束: PID=6928 (未找到或已退出)
+controller> [管理端] 发起结束进程请求 | req_id=3 | 目标 PID=21596
+[回执] req_id=3 | 状态=成功 / 会话已获准 (0) | 详情=session_id=1 | req_id=3 | 目标进程已通过 V2 NtTerminateProcess 结束: PID=21596 (未找到或已退出)
 
 controller> [心跳] req_id=4 | 状态=成功 / 会话已获准
 

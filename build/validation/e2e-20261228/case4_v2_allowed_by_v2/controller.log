@@ -25,10 +25,10 @@
 controller> [管理端] 发起文件上传/覆盖请求 | req_id=2 | 本地=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case4_v2_allowed_by_v2\source.txt -> 远程=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case4_v2_allowed_by_v2\target.txt (33 字节)
 [回执] req_id=2 | 状态=成功 / 会话已获准 (0) | 详情=V2 原生 NtCreateFile/NtWriteFile 写入完成: D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case4_v2_allowed_by_v2\target.txt
 
-controller> [管理端] 发起结束进程请求 | req_id=3 | 目标 PID=26468
-[回执] req_id=3 | 状态=成功 / 会话已获准 (0) | 详情=session_id=1 | req_id=3 | 目标进程已通过 V2 NtTerminateProcess 结束: PID=26468 (未找到或已退出)
+controller> [管理端] 发起结束进程请求 | req_id=3 | 目标 PID=30596
+[回执] req_id=3 | 状态=成功 / 会话已获准 (0) | 详情=session_id=1 | req_id=3 | 目标进程已通过 V2 NtTerminateProcess 结束: PID=30596 (未找到或已退出)
 
-controller> [截屏] 2560x1440 | JPEG=58227B | 已保存=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case4_v2_allowed_by_v2\screen_v2.jpg
+controller> [截屏] 2560x1440 | JPEG=255576B | 已保存=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case4_v2_allowed_by_v2\screen_v2.jpg
 
 controller> [心跳] req_id=5 | 状态=成功 / 会话已获准
 

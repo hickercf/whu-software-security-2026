@@ -25,8 +25,8 @@
 controller> [管理端] 发起文件上传/覆盖请求 | req_id=2 | 本地=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case3_v2_blocked_by_v2\source.txt -> 远程=D:\课程大作业项目\软件安全大作业\build\validation\e2e-20261228\case3_v2_blocked_by_v2\target.txt (33 字节)
 [回执] req_id=2 | 状态=被防护监测软件拦截 (3) | 详情=session_id=1 | req_id=2 | V2 NtCreateFile 失败: NtCreateFile 失败，NTSTATUS=0xC0000022 | Guard 已拒绝该原生写入
 
-controller> [管理端] 发起结束进程请求 | req_id=3 | 目标 PID=23756
-[回执] req_id=3 | 状态=被防护监测软件拦截 (3) | 详情=session_id=1 | req_id=3 | V2 NtTerminateProcess失败 (PID=23756 (未找到或已退出)): NtTerminateProcess 失败，NTSTATUS=0xC0000022 | Guard 已拒绝该原生终止请求
+controller> [管理端] 发起结束进程请求 | req_id=3 | 目标 PID=10860
+[回执] req_id=3 | 状态=被防护监测软件拦截 (3) | 详情=session_id=1 | req_id=3 | V2 NtTerminateProcess失败 (PID=10860 (未找到或已退出)): NtTerminateProcess 失败，NTSTATUS=0xC0000022 | Guard 已拒绝该原生终止请求
 
 controller> [回执-失败/拒绝] 被防护监测软件拦截: DXGI Desktop Duplication 初始化失败，HRESULT=0x80070005
 
