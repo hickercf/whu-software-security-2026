@@ -1460,10 +1460,6 @@ void HandleClientSession(SOCKET client_sock) {
             std::lock_guard<std::mutex> lk(g_session_mtx);
             g_active_consent = &ctx;
         }
-        if (g_main_hwnd) {
-            PostMessageW(g_main_hwnd, WM_APP_SHOW_CONSENT, 0, reinterpret_cast<LPARAM>(&ctx));
-        }
-
         bool got_choice = false;
         if (g_test_auto_consent) {
             // 仅用于 --test-auto-consent 的隔离自动化验收；正常路径始终走明示弹窗。
@@ -1471,6 +1467,9 @@ void HandleClientSession(SOCKET client_sock) {
             got_choice = true;
             AppendAgentLog("测试模式：自动允许管理请求（未走人工确认）");
         } else {
+            if (g_main_hwnd) {
+                PostMessageW(g_main_hwnd, WM_APP_SHOW_CONSENT, 0, reinterpret_cast<LPARAM>(&ctx));
+            }
             got_choice = WaitConsentWithDisconnectMonitor(client_sock, ctx);
         }
         {

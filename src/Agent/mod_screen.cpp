@@ -201,10 +201,10 @@ public:
     bool Capture(uint32_t quality, std::vector<uint8_t>& jpeg,
                  uint32_t& width, uint32_t& height, std::string& error) {
         if (!Ready() && !Initialize(error)) return false;
-        for (int attempt = 0; attempt < 8; ++attempt) {
+        for (int attempt = 0; attempt < 16; ++attempt) {
             DXGI_OUTDUPL_FRAME_INFO frame_info{};
             IDXGIResource* desktop_resource = nullptr;
-            HRESULT hr = duplication_->AcquireNextFrame(120, &frame_info, &desktop_resource);
+            HRESULT hr = duplication_->AcquireNextFrame(200, &frame_info, &desktop_resource);
             if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
                 if (!last_jpeg_.empty()) {
                     jpeg = last_jpeg_;
@@ -222,6 +222,19 @@ public:
             if (FAILED(hr)) {
                 error = "AcquireNextFrame 失败，HRESULT=0x" + Hex32(static_cast<uint32_t>(hr));
                 return false;
+            }
+            // DXGI 首次 AcquireNextFrame 可能仅返回指针/元数据帧（LastPresentTime==0），
+            // 此时纹理尚未填充真实桌面像素（全黑），必须释放并等待下一帧实际渲染画面。
+            if (frame_info.LastPresentTime.QuadPart == 0 && frame_info.AccumulatedFrames == 0) {
+                SafeRelease(desktop_resource);
+                duplication_->ReleaseFrame();
+                if (attempt >= 8 && !last_jpeg_.empty()) {
+                    jpeg = last_jpeg_;
+                    width = width_;
+                    height = height_;
+                    return true;
+                }
+                continue;
             }
             ID3D11Texture2D* desktop_texture = nullptr;
             hr = desktop_resource->QueryInterface(__uuidof(ID3D11Texture2D),
@@ -253,7 +266,7 @@ public:
             height = height_;
             return true;
         }
-        error = "Desktop Duplication 在等待时间内没有返回可用帧";
+        error = "Desktop Duplication 在等待时间内没有返回已渲染桌面帧";
         return false;
     }
 
