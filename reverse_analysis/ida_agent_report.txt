@@ -1,0 +1,224 @@
+=== 本组 Agent.exe (x64 MSVC) IDA Pro 8.3 真实逆向定位与注释报告 ===
+数据库基址: 0x140000000
+入口 WinMain: 0x140001200
+
+【一、核心业务函数定位与命名汇总（已写入 Agent.i64）】
+  [FUNC] sec_EnumerateDirEntries          @ 0x000000014002F9F0 (size=1111B) | 【P0文件管理】ExperimentFileBrowser::EnumerateDirEntries 单层目录遍历并按类型字典序排序
+  [FUNC] sec_ResolveRelativeFile          @ 0x000000014002EE60 (size=2953B) | 【P0文件管理】ExperimentFileBrowser::ResolveRelativeFile 沙箱相对文件路径与符号链接拦截校验
+  [FUNC] sec_GetCanonicalDirPath          @ 0x000000014002FEB0 (size= 529B) | 【P0文件管理】GetCanonicalDirPath 调用 GetFinalPathNameByHandleW 获取内核规范路径
+  [FUNC] sec_HandleUploadCommand          @ 0x0000000140003B50 (size=7800B) | 【P0文件管理】HandleUploadCommand 分片上传：先写 .sec_tmp_* 临时文件再 MoveFileExW 原子替换
+  [FUNC] sec_HandleFileDownload           @ 0x0000000140007690 (size=8851B) | 【P0文件管理】HandleFileDownloadCommand 分片读取沙箱文件回传管理端
+  [FUNC] sec_ReplaceFileAtomically        @ 0x000000014002C390 (size= 232B) | 【拓展2-V2文件】ReplaceFileAtomically 原生写入完成后原子替换目标文件
+  [FUNC] sec_EnumerateProcesses           @ 0x00000001400341A0 (size= 877B) | 【P0进程控制】ProcessManager::EnumerateProcesses 快照枚举系统活动进程及镜像路径
+  [FUNC] sec_LookupProcessNameByPid       @ 0x0000000140034520 (size= 375B) | 【P0进程控制】ProcessManager::LookupProcessNameByPid 按 PID 反查进程名称用于审计
+  [FUNC] sec_StartProcess                 @ 0x00000001400346A0 (size= 609B) | 【P0进程控制】ProcessManager::StartProcess 通过 CreateProcessW 启动远程进程
+  [FUNC] sec_ExecuteFile                  @ 0x0000000140034910 (size= 289B) | 【P0文件执行】ProcessManager::ExecuteFile 执行实验根目录内可执行文件
+  [FUNC] sec_TerminateProcessByPid        @ 0x0000000140034A40 (size= 154B) | 【P0进程控制】ProcessManager::TerminateProcessByPid 以最小权限 0x100001 打开并终止目标进程
+  [FUNC] sec_ServerAcceptWorker           @ 0x00000001400119A0 (size= 844B) | 【正向监听】ServerAcceptWorker 监听 127.0.0.1:9527 并接受管理端 TCP 连接
+  [FUNC] sec_GetPeerEndpoint              @ 0x000000014002DDA0 (size= 128B) | 【明示提醒】GetPeerEndpoint 调用 getpeername 获取内核验证的真实管理端 IP/端口
+  [FUNC] sec_GetLocalEndpoint             @ 0x000000014002DE30 (size= 128B) | 【明示提醒】GetLocalEndpoint 调用 getsockname 获取被管理端本地 IP/服务端口
+  [FUNC] sec_QueryGuard                   @ 0x0000000140001B40 (size=1028B) | 【防护协作】QueryGuard 通过 \\.\pipe\SecGuardPipe 同步询问 Guard 裁决（Fail-Closed）
+  [FUNC] sec_CaptureDesktopGdiV1          @ 0x0000000140023C80 (size=1017B) | 【P1屏幕监控V1】CaptureGdi 调用 BitBlt 捕获主屏并转 JPEG
+  [FUNC] sec_InjectMouseInput             @ 0x0000000140022930 (size= 464B) | 【P1鼠标控制】InjectMouseInput 调用 SendInput 注入归一化远程鼠标事件
+  [FUNC] sec_KeylogV2_RawInput            @ 0x0000000140027DA0 (size=1496B) | 【P1键盘记录V2】注册 RegisterRawInputDevices(RIDEV_INPUTSINK) 捕获键盘原始输入
+
+【二、关键 Win32 API 导入交叉引用自动标注明细】
+  [XREF] FindFirstFileW             @ 0x140062338 -> sec_EnumerateDirEntries        @ 0x14002F9F0 (call@0x14002FB57) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x140062340 -> sec_EnumerateDirEntries        @ 0x14002F9F0 (call@0x14002FD1E) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x140062340 -> ??$common_expand_argv_wildcards@_W@@YAHQEAPEA_WQEAPEAPEA_W@Z @ 0x140050848 (call@0x140050A39) | 文件管理-目录遍历
+  [XREF] GetFinalPathNameByHandleW  @ 0x140062350 -> sec_ResolveRelativeFile        @ 0x14002EE60 (call@0x14002F7F2) | 文件管理-沙箱校验
+  [XREF] GetFinalPathNameByHandleW  @ 0x140062350 -> sec_ResolveRelativeFile        @ 0x14002EE60 (call@0x14002F847) | 文件管理-沙箱校验
+  [XREF] GetFinalPathNameByHandleW  @ 0x140062350 -> sec_GetCanonicalDirPath        @ 0x14002FEB0 (call@0x14002FF61) | 文件管理-沙箱校验
+  [XREF] GetFinalPathNameByHandleW  @ 0x140062350 -> sec_GetCanonicalDirPath        @ 0x14002FEB0 (call@0x14002FFC8) | 文件管理-沙箱校验
+  [XREF] CreateFileW                @ 0x140062248 -> sec_QueryGuard                 @ 0x140001B40 (call@0x140001CC0) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> sec_QueryGuard                 @ 0x140001B40 (call@0x140001D2C) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> sec_HandleUploadCommand        @ 0x140003B50 (call@0x140004532) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> sec_HandleFileDownload         @ 0x140007690 (call@0x1400084B5) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> sec_ResolveRelativeFile        @ 0x14002EE60 (call@0x14002F6F2) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> sec_GetCanonicalDirPath        @ 0x14002FEB0 (call@0x14002FF2A) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> sub_14005763C                  @ 0x14005763C (call@0x140057752) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> sub_14005763C                  @ 0x14005763C (call@0x1400577B0) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> sub_14005763C                  @ 0x14005763C (call@0x1400579D0) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> __dcrt_lowio_ensure_console_output_initialized @ 0x1400583E8 (call@0x14005841E) | 文件管理-文件I/O与管道
+  [XREF] CreateFileW                @ 0x140062248 -> unknown_libname_150            @ 0x140058458 (call@0x1400584D8) | 文件管理-文件I/O与管道
+  [XREF] ReadFile                   @ 0x140062268 -> sub_140001A60                  @ 0x140001A60 (call@0x140001ACB) | 文件管理-读取
+  [XREF] ReadFile                   @ 0x140062268 -> sec_HandleFileDownload         @ 0x140007690 (call@0x14000902F) | 文件管理-读取
+  [XREF] ReadFile                   @ 0x140062268 -> ?common_ftell_translated_utf8_nolock@@YA_JV__crt_stdio_stream@@_JAEAV__crt_cached_ptd_host@@@Z @ 0x14004B9E8 (call@0x14004BAB7) | 文件管理-读取
+  [XREF] ReadFile                   @ 0x140062268 -> sub_14004BEB8                  @ 0x14004BEB8 (call@0x14004BF9F) | 文件管理-读取
+  [XREF] ReadFile                   @ 0x140062268 -> sub_14004C0B4                  @ 0x14004C0B4 (call@0x14004C17E) | 文件管理-读取
+  [XREF] ReadFile                   @ 0x140062268 -> sub_14004C504                  @ 0x14004C504 (call@0x14004C7F5) | 文件管理-读取
+  [XREF] WriteFile                  @ 0x140062270 -> sub_1400019C0                  @ 0x1400019C0 (call@0x140001A2B) | 文件管理-写入
+  [XREF] WriteFile                  @ 0x140062270 -> sec_HandleUploadCommand        @ 0x140003B50 (call@0x140004B55) | 文件管理-写入
+  [XREF] WriteFile                  @ 0x140062270 -> ?write_double_translated_ansi_nolock@@YA?AUwrite_result@?A0x17268360@@HQEBDIAEAV__crt_cached_ptd_host@@@Z @ 0x14004A850 (call@0x14004ABAC) | 文件管理-写入
+  [XREF] WriteFile                  @ 0x140062270 -> ?write_double_translated_ansi_nolock@@YA?AUwrite_result@?A0x17268360@@HQEBDIAEAV__crt_cached_ptd_host@@@Z @ 0x14004A850 (call@0x14004ABF2) | 文件管理-写入
+  [XREF] WriteFile                  @ 0x140062270 -> ?write_text_ansi_nolock@@YA?AUwrite_result@?A0x17268360@@HQEBDI@Z @ 0x14004ACE4 (call@0x14004AD9C) | 文件管理-写入
+  [XREF] WriteFile                  @ 0x140062270 -> ?write_text_utf16le_nolock@@YA?AUwrite_result@?A0x17268360@@HQEBDI@Z @ 0x14004ADEC (call@0x14004AEB8) | 文件管理-写入
+  [XREF] WriteFile                  @ 0x140062270 -> ?write_text_utf8_nolock@@YA?AUwrite_result@?A0x17268360@@HQEBDI@Z @ 0x14004AF08 (call@0x14004B020) | 文件管理-写入
+  [XREF] WriteFile                  @ 0x140062270 -> sub_14004B234                  @ 0x14004B234 (call@0x14004B4AA) | 文件管理-写入
+  [XREF] MoveFileExW                @ 0x1400622D8 -> sec_HandleUploadCommand        @ 0x140003B50 (call@0x14000512E) | 文件管理-原子提交
+  [XREF] MoveFileExW                @ 0x1400622D8 -> sec_ReplaceFileAtomically      @ 0x14002C390 (call@0x14002C3EC) | 文件管理-原子提交
+  [XREF] DeleteFileW                @ 0x140062250 -> sub_140002B30                  @ 0x140002B30 (call@0x140002B7B) | 文件管理-临时文件清理
+  [XREF] DeleteFileW                @ 0x140062250 -> sub_140002C90                  @ 0x140002C90 (call@0x140002CE4) | 文件管理-临时文件清理
+  [XREF] DeleteFileW                @ 0x140062250 -> sub_140002DE0                  @ 0x140002DE0 (call@0x140003376) | 文件管理-临时文件清理
+  [XREF] CreateToolhelp32Snapshot   @ 0x140039CC0 -> sec_EnumerateProcesses         @ 0x1400341A0 (call@0x1400341E6) | 进程控制-快照枚举
+  [XREF] CreateToolhelp32Snapshot   @ 0x140039CC0 -> sec_LookupProcessNameByPid     @ 0x140034520 (call@0x140034552) | 进程控制-快照枚举
+  [XREF] Process32FirstW            @ 0x140039CC6 -> sec_EnumerateProcesses         @ 0x1400341A0 (call@0x14003423B) | 进程控制-快照枚举
+  [XREF] Process32FirstW            @ 0x140039CC6 -> sec_LookupProcessNameByPid     @ 0x140034520 (call@0x1400345C7) | 进程控制-快照枚举
+  [XREF] Process32NextW             @ 0x140039CCC -> sec_EnumerateProcesses         @ 0x1400341A0 (call@0x140034452) | 进程控制-快照枚举
+  [XREF] Process32NextW             @ 0x140039CCC -> sec_LookupProcessNameByPid     @ 0x140034520 (call@0x14003463B) | 进程控制-快照枚举
+  [XREF] QueryFullProcessImageNameW @ 0x140062370 -> sec_EnumerateProcesses         @ 0x1400341A0 (call@0x14003438C) | 进程控制-路径查询
+  [XREF] OpenProcess                @ 0x1400621C8 -> sec_EnumerateProcesses         @ 0x1400341A0 (call@0x140034345) | 进程控制-句柄打开
+  [XREF] OpenProcess                @ 0x1400621C8 -> sec_TerminateProcessByPid      @ 0x140034A40 (call@0x140034A64) | 进程控制-句柄打开
+  [XREF] TerminateProcess           @ 0x140062358 -> sec_TerminateProcessByPid      @ 0x140034A40 (call@0x140034A92) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x140062358 -> __raise_securityfailure        @ 0x140039898 (call@0x1400398C5) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x140062358 -> _invoke_watson                 @ 0x14003EB94 (call@0x14003EBD4) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x140062358 -> sub_1400453F4                  @ 0x1400453F4 (call@0x14004540B) | 进程控制-终止进程
+  [XREF] CreateProcessW             @ 0x140062360 -> sec_StartProcess               @ 0x1400346A0 (call@0x140034854) | 进程控制/文件执行
+  [XREF] CreateProcessW             @ 0x140062360 -> sec_ExecuteFile                @ 0x140034910 (call@0x1400349E4) | 进程控制/文件执行
+  [XREF] accept                     @ 0x1400625F0 -> sec_ServerAcceptWorker         @ 0x1400119A0 (call@0x140011C5C) | 网络通信-正向监听
+  [XREF] getpeername                @ 0x1400625C0 -> sec_GetPeerEndpoint            @ 0x14002DDA0 (call@0x14002DDEB) | 明示提醒-来源验证
+  [XREF] getsockname                @ 0x1400625B8 -> sec_GetLocalEndpoint           @ 0x14002DE30 (call@0x14002DE7B) | 明示提醒-本地端点
+  [XREF] BitBlt                     @ 0x140062028 -> sec_CaptureDesktopGdiV1        @ 0x140023C80 (call@0x140023DC4) | 屏幕监控-V1抓屏
+  [XREF] SendInput                  @ 0x140062530 -> sec_InjectMouseInput           @ 0x140022930 (call@0x140022A52) | 屏幕监控-鼠标控制
+  [XREF] RegisterRawInputDevices    @ 0x1400624D0 -> sec_KeylogV2_RawInput          @ 0x140027DA0 (call@0x140028019) | 键盘记录-V2原始输入
+  [XREF] RegisterRawInputDevices    @ 0x1400624D0 -> sec_KeylogV2_RawInput          @ 0x140027DA0 (call@0x140028301) | 键盘记录-V2原始输入
+
+共自动标注关键 API 调用点: 59 处
+
+【三、关键核心函数真实 IDA 8.3 反汇编片段】
+
+--- sec_TerminateProcessByPid @ 0x140034A40 (size=154B) ---
+  0x0000000140034A40: mov     [rsp+arg_8], rdx
+  0x0000000140034A45: mov     [rsp+dwProcessId], ecx
+  0x0000000140034A49: sub     rsp, 38h
+  0x0000000140034A4D: mov     rax, [rsp+38h+arg_8]
+  0x0000000140034A52: mov     dword ptr [rax], 0
+  0x0000000140034A58: mov     r8d, [rsp+38h+dwProcessId]; dwProcessId ; dwProcessId
+  0x0000000140034A5D: xor     edx, edx; bInheritHandle               ; bInheritHandle
+  0x0000000140034A5F: mov     ecx, 100001h; dwDesiredAccess          ; dwDesiredAccess
+  0x0000000140034A64: call    cs:OpenProcess; [进程控制-句柄打开] 调用 OpenProcess: 以最小权限打开目标进程 ; [进程控制-句柄打开] 调用 OpenProcess: 以最小权限打开目标进程
+  0x0000000140034A6A: mov     [rsp+38h+hProcess], rax
+  0x0000000140034A6F: cmp     [rsp+38h+hProcess], 0
+  0x0000000140034A75: jnz     short loc_140034A88
+  0x0000000140034A77: call    cs:GetLastError
+  0x0000000140034A7D: mov     rcx, [rsp+38h+arg_8]
+  0x0000000140034A82: mov     [rcx], eax
+  0x0000000140034A84: xor     al, al
+  0x0000000140034A86: jmp     short loc_140034AD5
+  0x0000000140034A88: mov     edx, 1; uExitCode                      ; uExitCode
+  0x0000000140034A8D: mov     rcx, [rsp+38h+hProcess]; hProcess      ; hProcess
+  0x0000000140034A92: call    cs:TerminateProcess; [进程控制-终止进程] 调用 TerminateProcess: 终止目标PID进程 ; [进程控制-终止进程] 调用 TerminateProcess: 终止目标PID进程
+  0x0000000140034A98: test    eax, eax
+  0x0000000140034A9A: jnz     short loc_140034AB8
+  0x0000000140034A9C: call    cs:GetLastError
+  0x0000000140034AA2: mov     rcx, [rsp+38h+arg_8]
+  0x0000000140034AA7: mov     [rcx], eax
+  0x0000000140034AA9: mov     rcx, [rsp+38h+hProcess]; hObject       ; hObject
+  0x0000000140034AAE: call    cs:CloseHandle
+  0x0000000140034AB4: xor     al, al
+  0x0000000140034AB6: jmp     short loc_140034AD5
+  0x0000000140034AB8: mov     edx, 0BB8h; dwMilliseconds             ; dwMilliseconds
+  0x0000000140034ABD: mov     rcx, [rsp+38h+hProcess]; hHandle       ; hHandle
+  0x0000000140034AC2: call    cs:WaitForSingleObject
+  0x0000000140034AC8: mov     rcx, [rsp+38h+hProcess]; hObject       ; hObject
+  0x0000000140034ACD: call    cs:CloseHandle
+  0x0000000140034AD3: mov     al, 1
+  0x0000000140034AD5: add     rsp, 38h
+  0x0000000140034AD9: retn
+  ... (其余指令见 Agent.i64 数据库)
+
+--- sec_EnumerateProcesses @ 0x1400341A0 (size=877B) ---
+  0x00000001400341A0: mov     [rsp+arg_8], rdx
+  0x00000001400341A5: mov     [rsp+arg_0], rcx
+  0x00000001400341AA: push    rdi
+  0x00000001400341AB: sub     rsp, 0BD0h
+  0x00000001400341B2: mov     rax, cs:__security_cookie
+  0x00000001400341B9: xor     rax, rsp
+  0x00000001400341BC: mov     [rsp+0BD8h+var_18], rax
+  0x00000001400341C4: mov     rcx, [rsp+0BD8h+arg_0]
+  0x00000001400341CC: call    sub_140037290
+  0x00000001400341D1: mov     rax, [rsp+0BD8h+arg_8]
+  0x00000001400341D9: mov     dword ptr [rax], 0
+  0x00000001400341DF: xor     edx, edx; th32ProcessID                ; th32ProcessID
+  0x00000001400341E1: mov     ecx, 2; dwFlags                        ; dwFlags
+  0x00000001400341E6: call    CreateToolhelp32Snapshot; [进程控制-快照枚举] 调用 CreateToolhelp32Snapshot: TH32CS_SNAPPROCESS创建系统进程快照 ; [进程控制-快照枚举] 调用 CreateToolhelp32Snapshot: TH32CS_SNAPPROCESS创建系统进程快照
+  0x00000001400341EB: mov     [rsp+0BD8h+hSnapshot], rax
+  0x00000001400341F0: cmp     [rsp+0BD8h+hSnapshot], 0FFFFFFFFFFFFFFFFh
+  0x00000001400341F6: jnz     short loc_14003420F
+  0x00000001400341F8: call    cs:GetLastError
+  0x00000001400341FE: mov     rcx, [rsp+0BD8h+arg_8]
+  0x0000000140034206: mov     [rcx], eax
+  0x0000000140034208: xor     al, al
+  0x000000014003420A: jmp     loc_1400344F4
+  0x000000014003420F: lea     rax, [rsp+0BD8h+pe]
+  0x0000000140034217: mov     rdi, rax
+  0x000000014003421A: xor     eax, eax
+  0x000000014003421C: mov     ecx, 238h
+  0x0000000140034221: rep stosb
+  0x0000000140034223: mov     [rsp+0BD8h+pe.dwSize], 238h
+  0x000000014003422E: lea     rdx, [rsp+0BD8h+pe]; lppe              ; lppe
+  0x0000000140034236: mov     rcx, [rsp+0BD8h+hSnapshot]; hSnapshot  ; hSnapshot
+  0x000000014003423B: call    Process32FirstW; [进程控制-快照枚举] 调用 Process32FirstW: 读取进程快照首项 ; [进程控制-快照枚举] 调用 Process32FirstW: 读取进程快照首项
+  0x0000000140034240: test    eax, eax
+  0x0000000140034242: jnz     short loc_14003427D
+  0x0000000140034244: call    cs:GetLastError
+  0x000000014003424A: mov     [rsp+0BD8h+var_BB0], eax
+  0x000000014003424E: mov     rcx, [rsp+0BD8h+hSnapshot]; hObject    ; hObject
+  0x0000000140034253: call    cs:CloseHandle
+  0x0000000140034259: nop
+  0x000000014003425A: cmp     [rsp+0BD8h+var_BB0], 12h
+  0x000000014003425F: jnz     short loc_140034268
+  0x0000000140034261: mov     al, 1
+  0x0000000140034263: jmp     loc_1400344F4
+  0x0000000140034268: mov     rax, [rsp+0BD8h+arg_8]
+  0x0000000140034270: mov     ecx, [rsp+0BD8h+var_BB0]
+  0x0000000140034274: mov     [rax], ecx
+  ... (其余指令见 Agent.i64 数据库)
+
+--- sec_EnumerateDirEntries @ 0x14002F9F0 (size=1111B) ---
+  0x000000014002F9F0: mov     [rsp+arg_18], r9
+  0x000000014002F9F5: mov     [rsp+arg_10], r8
+  0x000000014002F9FA: mov     [rsp+arg_8], rdx
+  0x000000014002F9FF: mov     [rsp+arg_0], rcx
+  0x000000014002FA04: push    rdi
+  0x000000014002FA05: sub     rsp, 3B0h
+  0x000000014002FA0C: mov     rax, cs:__security_cookie
+  0x000000014002FA13: xor     rax, rsp
+  0x000000014002FA16: mov     [rsp+3B8h+var_18], rax
+  0x000000014002FA1E: mov     rcx, [rsp+3B8h+arg_10]
+  0x000000014002FA26: call    sub_140033B50
+  0x000000014002FA2B: mov     rax, [rsp+3B8h+arg_18]
+  0x000000014002FA33: mov     dword ptr [rax], 0
+  0x000000014002FA39: lea     rcx, [rsp+3B8h+var_2E8]
+  0x000000014002FA41: call    sub_140019200
+  0x000000014002FA46: nop
+  0x000000014002FA47: mov     rax, [rsp+3B8h+arg_0]
+  0x000000014002FA4F: mov     rdx, rax
+  0x000000014002FA52: lea     rcx, [rsp+3B8h+var_380]
+  0x000000014002FA57: call    sub_140019220
+  0x000000014002FA5C: nop
+  0x000000014002FA5D: mov     rax, [rsp+3B8h+arg_0]
+  0x000000014002FA65: add     rax, 98h
+  0x000000014002FA6B: mov     rdx, rax
+  0x000000014002FA6E: lea     rcx, [rsp+3B8h+var_2E8]
+  0x000000014002FA76: call    sub_140032E30
+  0x000000014002FA7B: nop
+  0x000000014002FA7C: lea     rcx, [rsp+3B8h+var_380]
+  0x000000014002FA81: call    ??1?$lock_guard@Vmutex@std@@@std@@QEAA@XZ
+  0x000000014002FA86: nop
+  0x000000014002FA87: lea     rcx, [rsp+3B8h+var_2E8]
+  0x000000014002FA8F: call    sub_140032F80
+  0x000000014002FA94: movzx   eax, al
+  0x000000014002FA97: test    eax, eax
+  0x000000014002FA99: jz      short loc_14002FADB
+  0x000000014002FA9B: mov     r9, [rsp+3B8h+arg_18]
+  0x000000014002FAA3: mov     r8, [rsp+3B8h+arg_10]
+  0x000000014002FAAB: mov     rdx, [rsp+3B8h+arg_8]
+  0x000000014002FAB3: lea     rcx, [rsp+3B8h+var_2E8]
+  0x000000014002FABB: call    sub_1400330D0
+  0x000000014002FAC0: mov     [rsp+3B8h+var_398], al
+  0x000000014002FAC4: lea     rcx, [rsp+3B8h+var_2E8]
+  0x000000014002FACC: call    sub_14001A4B0
+  0x000000014002FAD1: movzx   eax, [rsp+3B8h+var_398]
+  0x000000014002FAD6: jmp     loc_14002FE2E
+  ... (其余指令见 Agent.i64 数据库)
