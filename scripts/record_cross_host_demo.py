@@ -2,8 +2,8 @@
 """
 异机真实跨机联调演示录屏脚本（副屏纯净桌面录制）：
 本机管理端 (192.168.137.1) -> 远程被控端 Ducklinger (192.168.137.131:9527)
-自动控制 ControllerGui 完成连接、目录浏览（兼容先拒后允）、进程列表、远程启动 notepad.exe、
-以及跨机抓取对方实时桌面并在副屏展示。
+自动控制 ControllerGui 与 Controller 完成正向授权、Guard 先拒后允目录浏览、
+远程进程枚举、远程启动并结束 winver.exe、以及跨机远程屏幕监控并在副屏叠加展示。
 """
 
 import ctypes
@@ -77,6 +77,7 @@ class ScreenRecorder:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._caption = "准备连接远程被控主机 192.168.137.131:9527..."
+        self._overlay_img = None
         self._thread = None
         self.frames = 0
         self._font = load_cn_font(26)
@@ -85,6 +86,16 @@ class ScreenRecorder:
         with self._lock:
             self._caption = text
         print(f"[LIVE] {text}", flush=True)
+
+    def set_overlay_image(self, path: Path | None):
+        if path and path.exists():
+            ov = Image.open(path).convert("RGB")
+            ov.thumbnail((1280, 760), Image.Resampling.LANCZOS)
+            with self._lock:
+                self._overlay_img = ov
+        else:
+            with self._lock:
+                self._overlay_img = None
 
     def start(self):
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -118,6 +129,14 @@ class ScreenRecorder:
                     draw = ImageDraw.Draw(img, "RGBA")
                     with self._lock:
                         cap = self._caption
+                        ov = self._overlay_img
+                    if ov is not None:
+                        ow, oh = ov.size
+                        px = (self.target_w - ow) // 2
+                        py = 95 + (self.target_h - 115 - oh) // 2
+                        draw.rounded_rectangle([(px - 12, py - 12), (px + ow + 12, py + oh + 12)], radius=12, fill=(255, 255, 255, 245), outline=(37, 99, 235, 255), width=4)
+                        img.paste(ov, (px, py))
+                        draw = ImageDraw.Draw(img, "RGBA")
                     draw.rectangle([(0, 0), (self.target_w, 54)], fill=(18, 24, 38, 225))
                     draw.text((20, 11), cap, font=self._font, fill=(255, 255, 255, 255))
                     writer.append_data(np.asarray(img))
@@ -193,6 +212,77 @@ def wait_text_change(parent: int, ctrl_id: int, old_text: str, timeout: float = 
     return get_dlg_text(parent, ctrl_id)
 
 
+LVM_GETITEMCOUNT = 0x1004
+LVM_GETITEMTEXTW = 0x1073
+LVM_SETITEMSTATE = 0x102B
+LVIS_SELECTED = 0x0002
+LVIS_FOCUSED = 0x0001
+
+
+class LVITEMW(ctypes.Structure):
+    _fields_ = [
+        ("mask", wt.UINT),
+        ("iItem", ctypes.c_int),
+        ("iSubItem", ctypes.c_int),
+        ("state", wt.UINT),
+        ("stateMask", wt.UINT),
+        ("pszText", ctypes.c_void_p),
+        ("cchTextMax", ctypes.c_int),
+        ("iImage", ctypes.c_int),
+        ("lParam", ctypes.c_ssize_t),
+    ]
+
+
+def select_proc_by_pid_in_gui(parent_hwnd: int, target_pid: int) -> bool:
+    """在 ControllerGui 的进程 ListView (5035) 中跨进程定位并选中指定 PID 所在行。"""
+    lv = user32.GetDlgItem(parent_hwnd, 5035)
+    if not lv:
+        return False
+    count = user32.SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0)
+    if count <= 0:
+        return False
+    wpid = wt.DWORD(0)
+    user32.GetWindowThreadProcessId(lv, ctypes.byref(wpid))
+    kernel32 = ctypes.windll.kernel32
+    PROCESS_VM_OP = 0x0008 | 0x0010 | 0x0020  # VM_OPERATION | VM_READ | VM_WRITE
+    hproc = kernel32.OpenProcess(PROCESS_VM_OP, False, wpid.value)
+    if not hproc:
+        return False
+    kernel32.VirtualAllocEx.restype = ctypes.c_void_p
+    remote_item = kernel32.VirtualAllocEx(hproc, None, 4096, 0x3000, 0x04)
+    if not remote_item:
+        kernel32.CloseHandle(hproc)
+        return False
+    remote_text = remote_item + 512
+    found_idx = -1
+    pid_str = str(target_pid)
+    try:
+        written = ctypes.c_size_t(0)
+        read_n = ctypes.c_size_t(0)
+        text_buf = ctypes.create_unicode_buffer(64)
+        for idx in range(count):
+            lvi = LVITEMW()
+            lvi.iSubItem = 0
+            lvi.pszText = remote_text
+            lvi.cchTextMax = 60
+            kernel32.WriteProcessMemory(hproc, ctypes.c_void_p(remote_item), ctypes.byref(lvi), ctypes.sizeof(lvi), ctypes.byref(written))
+            user32.SendMessageW(lv, LVM_GETITEMTEXTW, idx, remote_item)
+            kernel32.ReadProcessMemory(hproc, ctypes.c_void_p(remote_text), text_buf, 120, ctypes.byref(read_n))
+            if text_buf.value.strip() == pid_str:
+                found_idx = idx
+                break
+        if found_idx >= 0:
+            sel = LVITEMW()
+            sel.stateMask = LVIS_SELECTED | LVIS_FOCUSED
+            sel.state = LVIS_SELECTED | LVIS_FOCUSED
+            kernel32.WriteProcessMemory(hproc, ctypes.c_void_p(remote_item), ctypes.byref(sel), ctypes.sizeof(sel), ctypes.byref(written))
+            user32.SendMessageW(lv, LVM_SETITEMSTATE, found_idx, remote_item)
+    finally:
+        kernel32.VirtualFreeEx(hproc, ctypes.c_void_p(remote_item), 0, 0x8000)
+        kernel32.CloseHandle(hproc)
+    return found_idx >= 0
+
+
 def kill_quiet(proc):
     if proc and proc.poll() is None:
         try:
@@ -216,7 +306,7 @@ def main():
 
     ctrl_gui = None
     try:
-        rec.set_caption(f"【异机实测 1/5】管理端启动：配置远程目标 {REMOTE_IP}:{REMOTE_PORT}（Ducklinger）")
+        rec.set_caption(f"【异机实测 1/7】管理端启动：配置远程目标 {REMOTE_IP}:{REMOTE_PORT}（Ducklinger）")
         ctrl_gui = subprocess.Popen([str(BIN_DIR / "ControllerGui.exe")], cwd=str(ROOT))
         time.sleep(0.9)
         hwnd_gui = find_window_by_class("SecControllerGuiClass", ctrl_gui.pid, timeout=8.0)
@@ -235,7 +325,7 @@ def main():
         set_dlg_text(hwnd_gui, 5004, "跨机远程管理与防护拦截实机演示")
         time.sleep(1.5)
 
-        rec.set_caption(f"【异机实测 1/5】已向 {REMOTE_IP}:{REMOTE_PORT} 发起正向 TCP 连接，请对方点击【允许管理】...")
+        rec.set_caption(f"【异机实测 1/7】已向 {REMOTE_IP}:{REMOTE_PORT} 发起正向 TCP 连接，请对方点击【允许管理】...")
         click_dlg_button(hwnd_gui, 5005)  # 发起连接
 
         # 等待对方在被控端弹窗点允许（最多 50 秒）
@@ -260,7 +350,7 @@ def main():
             time.sleep(2.0)
             return 1
 
-        rec.set_caption(f"【异机实测 2/5】已获准管理 {REMOTE_IP}:{REMOTE_PORT}！发起目录浏览（等待对方 Guard 裁决）...")
+        rec.set_caption(f"【异机实测 2/7】已获准管理 {REMOTE_IP}:{REMOTE_PORT}！发起目录浏览（等待对方 Guard 裁决）...")
         time.sleep(2.0)
 
         old_resp = get_dlg_text(hwnd_gui, 5020)
@@ -270,7 +360,7 @@ def main():
         time.sleep(2.5)
 
         if "拦截" in resp1 or "拒绝" in resp1:
-            rec.set_caption("【异机实测 2/5】对方 Guard 拒绝生效！再次发起目录浏览，请对方点【允许】...")
+            rec.set_caption("【异机实测 2/7】对方 Guard 拒绝生效！再次发起目录浏览，请对方点【允许】...")
             time.sleep(1.5)
             old_resp = resp1
             click_dlg_button(hwnd_gui, 5012)
@@ -278,41 +368,91 @@ def main():
             print(f"[LIST 2] {resp2}", flush=True)
             time.sleep(2.8)
         else:
-            rec.set_caption("【异机实测 2/5】对方 Guard 已放行，成功列出远程主机实验根目录文件清单！")
+            rec.set_caption("【异机实测 2/7】对方 Guard 已放行，成功列出远程主机实验根目录文件清单！")
             time.sleep(2.5)
 
         # 切换到进程控制标签
-        rec.set_caption("【异机实测 3/5】切换【进程控制】-> 刷新远程主机活动进程列表（等待对方 Guard 放行）...")
+        rec.set_caption("【异机实测 3/7】切换【进程控制】-> 刷新远程主机活动进程列表（等待对方 Guard 放行）...")
         click_dlg_button(hwnd_gui, 5009)  # 进程控制 tab
         time.sleep(0.8)
         old_resp = get_dlg_text(hwnd_gui, 5020)
         click_dlg_button(hwnd_gui, 5030)  # 刷新进程列表
         resp_ps = wait_text_change(hwnd_gui, 5020, old_resp, timeout=45.0)
         print(f"[PROC LIST] {resp_ps}", flush=True)
-        rec.set_caption("【异机实测 3/5】已实时获取远程主机 Ducklinger 活动进程列表！")
+        rec.set_caption("【异机实测 3/7】已实时获取远程主机 Ducklinger 活动进程列表！")
         time.sleep(3.0)
 
-        # 远程启动 notepad.exe
-        rec.set_caption("【异机实测 4/5】远程在对方电脑启动 notepad.exe（等待对方 Guard 弹窗裁决）...")
+        # 远程启动纯原生 Win32 窗口程序 winver.exe（全版本秒弹窗，不会像 Win11 商店版 notepad 换 PID）
+        rec.set_caption("【异机实测 4/7】远程在对方电脑启动 winver.exe（等待对方 Guard 弹窗裁决）...")
+        set_dlg_text(hwnd_gui, 5031, "winver.exe")
+        time.sleep(0.5)
         old_resp = get_dlg_text(hwnd_gui, 5020)
-        click_dlg_button(hwnd_gui, 5032)  # 启动进程（默认 notepad.exe）
+        click_dlg_button(hwnd_gui, 5032)  # 启动进程
         resp_start = wait_text_change(hwnd_gui, 5020, old_resp, timeout=45.0)
         print(f"[PROC START] {resp_start}", flush=True)
-        rec.set_caption(f"【异机实测 4/5】远程启动结果：{resp_start[:70]}")
-        time.sleep(3.2)
+        rec.set_caption(f"【异机实测 4/7】对方电脑已弹出“关于 Windows”窗口！({resp_start[-38:]})")
+        time.sleep(3.5)
+
+        # 解析新启动的 winver.exe PID，刷新列表并演示远程结束进程
+        import re
+        m_pid = re.search(r"PID=(\d+)", resp_start)
+        if m_pid:
+            new_pid = int(m_pid.group(1))
+            rec.set_caption(f"【异机实测 5/7】刷新进程表并远程结束 winver.exe (PID={new_pid})（等待对方 Guard 放行）...")
+            old_resp = get_dlg_text(hwnd_gui, 5020)
+            click_dlg_button(hwnd_gui, 5030)  # 刷新进程列表
+            wait_text_change(hwnd_gui, 5020, old_resp, timeout=45.0)
+            time.sleep(1.0)
+            if select_proc_by_pid_in_gui(hwnd_gui, new_pid):
+                old_resp = get_dlg_text(hwnd_gui, 5020)
+                click_dlg_button(hwnd_gui, 5033)  # 结束选中进程
+                resp_kill = wait_text_change(hwnd_gui, 5020, old_resp, timeout=45.0)
+                print(f"[PROC KILL] {resp_kill}", flush=True)
+                rec.set_caption(f"【异机实测 5/7】远程结束成功！对方电脑 winver.exe (PID={new_pid}) 已瞬间关闭")
+                time.sleep(3.2)
 
         # 发送心跳确认会话健康
-        rec.set_caption("【异机实测 5/5】发送心跳 ping 校验通道 -> 主动断开会话并清空视图")
+        rec.set_caption("【异机实测 6/7】发送心跳 ping 校验通道 -> 断开 GUI 并演示跨机远程屏幕监控")
         old_resp = get_dlg_text(hwnd_gui, 5020)
         click_dlg_button(hwnd_gui, 5014)  # 心跳 ping
         resp_ping = wait_text_change(hwnd_gui, 5020, old_resp, timeout=15.0)
         print(f"[PING] {resp_ping}", flush=True)
-        time.sleep(2.0)
+        time.sleep(1.5)
 
         click_dlg_button(hwnd_gui, 5006)  # 断开会话
-        time.sleep(2.5)
-        rec.set_caption("【异机实测完成】跨机远程管理与防护拦截全流程演示完毕！")
-        time.sleep(2.0)
+        time.sleep(1.5)
+        kill_quiet(ctrl_gui)
+        ctrl_gui = None
+
+        # 第 7 步：使用 Controller CLI 发起跨机远程屏幕抓屏 + 远程鼠标微移
+        remote_shot = ROOT / "build" / "validation" / "screenshots-20261229" / "remote_ducklinger_screen.jpg"
+        if remote_shot.exists():
+            remote_shot.unlink()
+        rec.set_caption("【异机实测 7/7】发起远程屏幕监控（请对方点击：授权【允许】+ Guard 截屏【允许】）...")
+        cli = subprocess.Popen(
+            [str(BIN_DIR / "Controller.exe"), "--ip", REMOTE_IP, "--port", REMOTE_PORT, "--name", "盛采枫-远程监控"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            cwd=str(ROOT),
+        )
+        cli_cmds = f'screen "{remote_shot}"\nping\ndisconnect\n'
+        try:
+            out_cli, _ = cli.communicate(cli_cmds.encode("utf-8"), timeout=70)
+            cli_text = out_cli.decode("utf-8", errors="replace")
+            print("[CLI SCREEN]\n" + cli_text, flush=True)
+        except subprocess.TimeoutExpired:
+            kill_quiet(cli)
+            print("[CLI SCREEN TIMEOUT]", flush=True)
+
+        if remote_shot.exists() and remote_shot.stat().st_size > 1000:
+            rec.set_overlay_image(remote_shot)
+            rec.set_caption(f"【异机实测完成】跨机远程截屏成功！已实时抓回对方主机 DUCKLINGER 桌面 ({remote_shot.stat().st_size} B)")
+            time.sleep(4.5)
+            rec.set_overlay_image(None)
+        else:
+            rec.set_caption("【异机实测完成】跨机远程管理与防护拦截全流程演示完毕！")
+            time.sleep(2.0)
     finally:
         kill_quiet(ctrl_gui)
         rec.stop()
