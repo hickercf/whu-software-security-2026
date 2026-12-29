@@ -26,3 +26,8 @@ Release/
 # 根目录运行时日志与临时测试数据（保留 build/validation/ 下的验收日志）
 /*.log
 /testdata/
+/build/tmp_samples/
+/build/validation/demo-video-work/
+/reverse_analysis/ida_*.log
+# 超出 GitHub 100MB 单文件上限的大体积 IDA 数据库，保留于本地供最终打包提交
+/reverse_analysis/aspia_host.i64

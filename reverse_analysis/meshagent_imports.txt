@@ -1,0 +1,471 @@
+Microsoft (R) COFF/PE Dumper Version 14.41.34123.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file build\tmp_samples\meshagent\MeshService64.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Section contains the following imports:
+
+    COMCTL32.dll
+             140208150 Import Address Table
+             1402FDEA8 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          7C InitCommonControlsEx
+
+    dbghelp.dll
+             140208AB0 Import Address Table
+             1402FE808 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          99 SymInitialize
+                          76 SymGetModuleBase64
+                          68 SymGetLineFromAddr64
+                          62 SymFunctionTableAccess64
+                          57 SymFromAddr
+                          2B StackWalk64
+                          1D MiniDumpWriteDump
+
+    IPHLPAPI.DLL
+             1402082B0 Import Address Table
+             1402FE008 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          3D GetAdaptersAddresses
+                          F1 SendARP
+                          17 ConvertLengthToIpv4Mask
+                          3E GetAdaptersInfo
+
+    WS2_32.dll
+             140208998 Import Address Table
+             1402FE6F0 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          1F WSACloseEvent
+                             Ordinal     9
+                             Ordinal     8
+                             Ordinal    57
+                             Ordinal    15
+                             Ordinal    14
+                             Ordinal   111
+                             Ordinal    10
+                             Ordinal    16
+                             Ordinal    19
+                             Ordinal   112
+                             Ordinal     6
+                          57 WSASocketW
+                             Ordinal    13
+                             Ordinal     3
+                             Ordinal     2
+                             Ordinal     1
+                             Ordinal   151
+                             Ordinal    21
+                             Ordinal    23
+                             Ordinal    20
+                             Ordinal     7
+                             Ordinal    17
+                             Ordinal     4
+                             Ordinal    22
+                          3A WSAIoctl
+                           7 GetAddrInfoW
+                          4C WSAResetEvent
+                          2E WSAEventSelect
+                             Ordinal   115
+                          24 WSACreateEvent
+                             Ordinal   116
+                           2 FreeAddrInfoW
+                             Ordinal    18
+
+    CRYPT32.dll
+             140208160 Import Address Table
+             1402FDEB8 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          AC CryptMsgCalculateEncodedLength
+                          25 CertDuplicateCertificateContext
+                          21 CertDeleteCertificateFromStore
+                          7A CryptAcquireCertificatePrivateKey
+                           8 CertAddEncodedCertificateToStore
+                          AD CryptMsgClose
+                          B8 CryptMsgUpdate
+                          8C CryptExportPublicKeyInfo
+                          1E CertCreateSelfSignCertificate
+                          40 CertFreeCertificateContext
+                          B6 CryptMsgOpenToEncode
+                           4 CertAddCertificateContextToStore
+                         119 PFXExportCertStore
+                          D8 CryptSignAndEncodeCertificate
+                          12 CertCloseStore
+                          6E CertStrToNameA
+                          B4 CryptMsgGetParam
+                          85 CryptEncodeObject
+                          6B CertSetCertificateContextProperty
+                          35 CertFindCertificateInStore
+                          46 CertGetCertificateContextProperty
+                          58 CertOpenStore
+                          6F CertStrToNameW
+                          5A CertOpenSystemStoreW
+                          2C CertEnumCertificatesInStore
+
+    gdiplus.dll
+             140208AF0 Import Address Table
+             1402FE848 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         11E GdipGetImageEncoders
+                         274 GdiplusShutdown
+                          36 GdipCloneImage
+                          21 GdipAlloc
+                          98 GdipDisposeImage
+                          ED GdipFree
+                         11F GdipGetImageEncodersSize
+                         1B7 GdipLoadImageFromStream
+                         1F1 GdipSaveImageToStream
+                         275 GdiplusStartup
+
+    ncrypt.dll
+             140208B48 Import Address Table
+             1402FE8A0 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          3C NCryptCreatePersistedKey
+                          5A NCryptSetProperty
+                          49 NCryptFreeObject
+                           2 BCryptCloseAlgorithmProvider
+                          1C BCryptGenRandom
+                          53 NCryptOpenStorageProvider
+                          25 BCryptOpenAlgorithmProvider
+                          47 NCryptFinalizeKey
+
+    KERNEL32.dll
+             1402082D8 Import Address Table
+             1402FE030 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         354 InitializeSListHead
+                         2C5 GetStartupInfoW
+                         4BB RtlUnwindEx
+                         250 GetFullPathNameW
+                         2C7 GetStdHandle
+                         5F1 WriteFile
+                         3A9 LoadLibraryExA
+                         269 GetModuleFileNameW
+                         2D8 GetSystemPowerStatus
+                         3F1 OpenProcess
+                         3D4 MultiByteToWideChar
+                         561 Sleep
+                         256 GetLastError
+                          7F CloseHandle
+                         209 GetCurrentDirectoryW
+                         4F2 SetCurrentDirectoryW
+                         2A4 GetProcAddress
+                         4FC SetEnvironmentVariableA
+                          DB CreateProcessW
+                         1A4 FreeLibrary
+                         5DD WideCharToMultiByte
+                         214 GetCurrentThreadId
+                         26A GetModuleHandleA
+                         5BC WaitForSingleObjectEx
+                          E7 CreateThread
+                         43A QueueUserAPC
+                         3F8 OpenThread
+                         454 ReadFile
+                         3A8 LoadLibraryA
+                         564 SleepEx
+                         533 SetSystemPowerState
+                         20F GetCurrentProcess
+                         53C SetThreadExecutionState
+                         33C HeapFree
+                         338 HeapAlloc
+                         2A9 GetProcessHeap
+                         56C SystemTimeToFileTime
+                         129 EnterCriticalSection
+                         163 FileTimeToSystemTime
+                         431 QueryPerformanceFrequency
+                         56D SystemTimeToTzSpecificLocalTime
+                         430 QueryPerformanceCounter
+                         494 ReleaseSemaphore
+                         5BB WaitForSingleObject
+                          DE CreateSemaphoreA
+                          6A CancelIo
+                         179 FindFirstFileW
+                         185 FindNextFileW
+                         499 RemoveDirectoryW
+                         247 GetFinalPathNameByHandleW
+                         225 GetDriveTypeA
+                         50B SetFilePointer
+                         17C FindFirstVolumeA
+                         16E FindClose
+                          C2 CreateFileW
+                         316 GetVolumePathNamesForVolumeNameA
+                         239 GetFileAttributesExW
+                         453 ReadDirectoryChangesW
+                         187 FindNextVolumeA
+                         191 FindVolumeClose
+                         220 GetDiskFreeSpaceExA
+                          B3 CreateEventA
+                         26B GetModuleHandleExA
+                         5BA WaitForMultipleObjectsEx
+                          D2 CreateNamedPipeA
+                         11A DisconnectNamedPipe
+                          BA CreateFileA
+                          6B CancelIoEx
+                         3B5 LocalFree
+                          94 ConnectNamedPipe
+                         4E2 SetConsoleMode
+                         1F4 GetConsoleMode
+                         4E7 SetConsoleOutputCP
+                         36A IsDebuggerPresent
+                         570 TerminateProcess
+                         2EA GetTempPathW
+                          6C CancelSynchronousIo
+                         4FF SetEvent
+                         370 IsProcessorFeaturePresent
+                         2EF GetThreadId
+                         210 GetCurrentProcessId
+                         22C GetEnvironmentStrings
+                         1A2 FreeEnvironmentStringsA
+                          A5 CopyFileW
+                         4AE RtlCaptureContext
+                         569 SuspendThread
+                         4AC ResumeThread
+                         123 DuplicateHandle
+                         2FA GetTickCount64
+                         213 GetCurrentThread
+                         28E GetOverlappedResult
+                         2EB GetThreadContext
+                         5B6 WTSGetActiveConsoleSessionId
+                         233 GetExitCodeProcess
+                         4F9 SetEndOfFile
+                         10B DeleteFileW
+                         50C SetFilePointerEx
+                         4D2 SetConsoleCtrlHandler
+                         1A1 FreeConsole
+                         3AA LoadLibraryExW
+                         519 SetLastError
+                         245 GetFileType
+                         26D GetModuleHandleW
+                         56A SwitchToFiber
+                         107 DeleteFiber
+                          B7 CreateFiber
+                         2DD GetSystemTimeAsFileTime
+                          99 ConvertFiberToThread
+                          9C ConvertThreadToFiber
+                         230 GetEnvironmentVariableW
+                         448 ReadConsoleA
+                         452 ReadConsoleW
+                         3A5 LeaveCriticalSection
+                         106 DeleteCriticalSection
+                         351 InitializeCriticalSectionAndSpinCount
+                         582 TlsAlloc
+                         584 TlsGetValue
+                         585 TlsSetValue
+                         583 TlsFree
+                         157 ExitProcess
+                         26C GetModuleHandleExW
+                          B2 CreateDirectoryW
+                         1E2 GetConsoleCP
+                         3CD MoveFileExW
+                         4FD SetEnvironmentVariableW
+                         300 GetTimeZoneInformation
+                         530 SetStdHandle
+                         226 GetDriveTypeW
+                         406 PeekNamedPipe
+                         1CE GetCommandLineA
+                         1CF GetCommandLineW
+                         1AA GetACP
+                         21A GetDateFormatW
+                         2FE GetTimeFormatW
+                          93 CompareStringW
+                         399 LCMapStringW
+                         2CC GetStringTypeW
+                         33F HeapReAlloc
+                         198 FlushFileBuffers
+                         5F0 WriteConsoleW
+                         1B9 GetCPInfo
+                         174 FindFirstFileExW
+                         552 SetUnhandledExceptionFilter
+                         4B5 RtlLookupFunctionEntry
+                         4BC RtlVirtualUnwind
+                         4A6 ResetEvent
+                         592 UnhandledExceptionFilter
+                         375 IsValidCodePage
+                         28D GetOEMCP
+                         22E GetEnvironmentStringsW
+                         1A3 FreeEnvironmentStringsW
+                         444 RaiseException
+                         341 HeapSize
+                         4B7 RtlPcToFileHeader
+                         2DB GetSystemTime
+                         125 EncodePointer
+
+    USER32.dll
+             1402087D0 Import Address Table
+             1402FE528 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          E7 EndDialog
+                         31C SetWindowTextW
+                         1CE GetWindowPlacement
+                         328 ShowWindow
+                         13D GetDlgCtrlID
+                         316 SetWindowPlacement
+                         31B SetWindowTextA
+                         203 IsDlgButtonChecked
+                         13E GetDlgItem
+                          3E CheckDlgButton
+                          B2 DialogBoxParamW
+                          E4 EnableWindow
+                         249 MessageBeep
+                         104 ExitWindowsEx
+                         1B9 GetUserObjectInformationA
+                          F3 EnumDisplayMonitors
+                         1AC GetSystemMetrics
+                         305 SetThreadDesktop
+                         1B0 GetThreadDesktop
+                          4C CloseDesktop
+                           F BlockInput
+                         176 GetMonitorInfoA
+                         266 OpenInputDesktop
+                         155 GetKeyState
+                         171 GetMessageA
+                         172 GetMessageExtraInfo
+                          B4 DispatchMessageA
+                         2C0 SendMessageW
+                          AD DestroyWindow
+                         136 GetDC
+                         273 PostMessageA
+                         14B GetIconInfo
+                          1C CallNextHookEx
+                         134 GetCursorInfo
+                         31F SetWindowsHookExA
+                         241 MapVirtualKeyA
+                         145 GetForegroundWindow
+                         34B UnhookWindowsHookEx
+                          A0 DefWindowProcA
+                          70 CreateWindowExA
+                         347 TranslateMessage
+                         350 UnregisterClassA
+                          CE DrawIconEx
+                         30B SetWinEventHook
+                         28C RegisterClassExA
+                         349 UnhookWinEvent
+                         2DB SetForegroundWindow
+                         2A9 ReleaseDC
+                         2BA SendInput
+                         2F1 SetProcessDPIAware
+                         251 MessageBoxW
+                         1BA GetUserObjectInformationW
+                         195 GetProcessWindowStation
+                         1CF GetWindowRect
+                         222 LoadCursorA
+                          71 CreateWindowExW
+
+    GDI32.dll
+             140208230 Import Address Table
+             1402FDF88 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         304 SetTextColor
+                         2DD SetBkMode
+                         2DC SetBkColor
+                          56 CreateSolidBrush
+                          13 BitBlt
+                         311 StretchBlt
+                         10C DeleteDC
+                         300 SetStretchBltMode
+                         227 GetObjectA
+                          30 CreateCompatibleBitmap
+                         2D5 SelectObject
+                          31 CreateCompatibleDC
+                         1F6 GetDIBits
+                         10F DeleteObject
+                         239 GetStockObject
+
+    ADVAPI32.dll
+             140208000 Import Address Table
+             1402FDD58 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          65 CloseServiceHandle
+                          20 AllocateAndInitializeSid
+                          CE CryptEnumProvidersW
+                          E4 CryptSignHashW
+                          C6 CryptDestroyHash
+                          C3 CryptCreateHash
+                          C4 CryptDecrypt
+                          CF CryptExportKey
+                          D7 CryptGetUserKey
+                          D6 CryptGetProvParam
+                          DC CryptSetHashParam
+                          C1 CryptAcquireContextW
+                         2B7 ReportEventW
+                         2A7 RegisterEventSourceW
+                          EB DeregisterEventSource
+                         2F0 StartServiceCtrlDispatcherA
+                         260 RegCreateKeyW
+                         2A1 RegSetValueExA
+                         261 RegDeleteKeyA
+                         254 RegCloseKey
+                         284 RegOpenKeyExA
+                         212 OpenProcessToken
+                         191 InitiateSystemShutdownA
+                         1AC LookupPrivilegeValueA
+                          1F AdjustTokenPrivileges
+                          DB CryptReleaseContext
+                         2A2 RegSetValueExW
+                          C7 CryptDestroyKey
+                         18D InitializeSecurityDescriptor
+                         2CE SetEntriesInAclA
+                         2DF SetSecurityDescriptorDacl
+                          EF DuplicateTokenEx
+                          8B CreateProcessAsUserW
+                         2EB SetTokenInformation
+                         215 OpenServiceA
+                          5F CheckTokenMembership
+                         133 FreeSid
+                         2AA RegisterServiceCtrlHandlerExA
+                         213 OpenSCManagerA
+                         2E9 SetServiceStatus
+                         24C QueryServiceStatus
+
+    SHELL32.dll
+             1402087C0 Import Address Table
+             1402FE518 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         136 ShellExecuteExW
+
+    ole32.dll
+             140208B90 Import Address Table
+             1402FE8E8 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          83 CoUninitialize
+                          54 CoInitializeEx
+                          9E CreateStreamOnHGlobal
+
+  Summary
+
+       33000 .data
+        1000 .gfids
+       1A000 .pdata
+       F9000 .rdata
+        5000 .reloc
+       22000 .rsrc
+      207000 .text

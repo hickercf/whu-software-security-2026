@@ -1,0 +1,216 @@
+=== 外部对比样本 IDA Pro 8.3 静态逆向定位与注释报告 ===
+输入文件: D:\课程大作业项目\软件安全大作业\build\tmp_samples\aspia_ext\Aspia\Host\aspia_host.exe
+镜像基址: 0x140000000
+
+【一、文件管理模块关键 API 定位】
+  [XREF] FindFirstFileW             @ 0x14188DE48 -> ext_FileList_FindFirstW            @ 0x14128F9C0 (size=260B, call@0x14128FA38) | 文件管理-目录遍历
+  [XREF] FindFirstFileW             @ 0x14188DE48 -> sub_141375BB0                      @ 0x141375BB0 (size=123B, call@0x141375BEE) | 文件管理-目录遍历
+  [XREF] FindFirstFileW             @ 0x14188DE48 -> sub_141526360                      @ 0x141526360 (size=1023B, call@0x14152668F) | 文件管理-目录遍历
+  [XREF] FindFirstFileExW           @ 0x14188DAA8 -> ext_FileList_FindFirstExW          @ 0x140603C70 (size=1778B, call@0x140603F22) | 文件管理-目录遍历
+  [XREF] FindFirstFileExW           @ 0x14188DAA8 -> sub_140702820                      @ 0x140702820 (size=1070B, call@0x14070293D) | 文件管理-目录遍历
+  [XREF] FindFirstFileExW           @ 0x14188DAA8 -> sub_1412C3680                      @ 0x1412C3680 (size=1853B, call@0x1412C3718) | 文件管理-目录遍历
+  [XREF] FindFirstFileExW           @ 0x14188DAA8 -> ??$expand_argument_wildcards@D@@YAHQEAD0AEAV?$argument_list@D@?A0x5f5c8891@@@Z @ 0x141838264 (size=862B, call@0x1418383E5) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x14188DAB0 -> ext_FileList_FindFirstExW          @ 0x140603C70 (size=1778B, call@0x140604245) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x14188DAB0 -> sub_140702820                      @ 0x140702820 (size=1070B, call@0x140702BE2) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x14188DAB0 -> sub_140702C70                      @ 0x140702C70 (size=177B, call@0x140702C9A) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x14188DAB0 -> sub_1412C3680                      @ 0x1412C3680 (size=1853B, call@0x1412C394E) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x14188DAB0 -> sub_141398490                      @ 0x141398490 (size=1256B, call@0x1413988FF) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x14188DAB0 -> sub_141526360                      @ 0x141526360 (size=1023B, call@0x1415266C2) | 文件管理-目录遍历
+  [XREF] FindNextFileW              @ 0x14188DAB0 -> ??$expand_argument_wildcards@D@@YAHQEAD0AEAV?$argument_list@D@?A0x5f5c8891@@@Z @ 0x141838264 (size=862B, call@0x14183851B) | 文件管理-目录遍历
+  [XREF] CreateFileW                @ 0x1412D8219 -> sub_141726630                      @ 0x141726630 (size=1796B, call@0x141726852) | 文件管理-读写
+  [XREF] CreateFileW                @ 0x1412D8219 -> sub_1417E76F0                      @ 0x1417E76F0 (size=328B, call@0x1417E7779) | 文件管理-读写
+  [XREF] MoveFileExW                @ 0x14188DC10 -> ext_File_MoveExW                   @ 0x140735740 (size=106B, call@0x140735769) | 文件管理-移动替换
+  [XREF] MoveFileExW                @ 0x14188DC10 -> sub_1412924E0                      @ 0x1412924E0 (size=568B, call@0x14129266C) | 文件管理-移动替换
+  [XREF] MoveFileExW                @ 0x14188DC10 -> sub_141375DE0                      @ 0x141375DE0 (size=354B, call@0x141375E95) | 文件管理-移动替换
+  [XREF] MoveFileExW                @ 0x14188DC10 -> sub_141375DE0                      @ 0x141375DE0 (size=354B, call@0x141375EE6) | 文件管理-移动替换
+  [XREF] DeleteFileW                @ 0x1412D82B5 -> sub_141726D40                      @ 0x141726D40 (size=409B, call@0x141726DA3) | 文件管理-删除
+  [XREF] CreateDirectoryW           @ 0x14188D870 -> sub_1404C39F0                      @ 0x1404C39F0 (size=642B, call@0x1404C3AD8) | 文件管理-建目录
+  [XREF] CreateDirectoryW           @ 0x14188D870 -> sub_14128E070                      @ 0x14128E070 (size=538B, call@0x14128E117) | 文件管理-建目录
+  [XREF] CreateDirectoryW           @ 0x14188D870 -> sub_14128E070                      @ 0x14128E070 (size=538B, call@0x14128E1E0) | 文件管理-建目录
+  [XREF] CreateDirectoryW           @ 0x14188D870 -> sub_141290E80                      @ 0x141290E80 (size=517B, call@0x141290FFC) | 文件管理-建目录
+  [XREF] CreateDirectoryW           @ 0x14188D870 -> sub_141291090                      @ 0x141291090 (size=572B, call@0x14129120A) | 文件管理-建目录
+
+【二、进程控制模块关键 API 定位】
+  [XREF] CreateToolhelp32Snapshot   @ 0x1412D8207 -> ext_ProcList_Snapshot              @ 0x1404C9B10 (size=1431B, call@0x1404C9B5D) | 进程控制-快照枚举
+  [XREF] CreateToolhelp32Snapshot   @ 0x1412D8207 -> sub_140669240                      @ 0x140669240 (size=1227B, call@0x140669285) | 进程控制-快照枚举
+  [XREF] CreateToolhelp32Snapshot   @ 0x1412D8207 -> sub_1406C0910                      @ 0x1406C0910 (size=2776B, call@0x1406C0974) | 进程控制-快照枚举
+  [XREF] Process32FirstW            @ 0x1412D820D -> ext_ProcList_Snapshot              @ 0x1404C9B10 (size=1431B, call@0x1404C9B84) | 进程控制-快照枚举
+  [XREF] Process32FirstW            @ 0x1412D820D -> sub_140669240                      @ 0x140669240 (size=1227B, call@0x1406692BD) | 进程控制-快照枚举
+  [XREF] Process32FirstW            @ 0x1412D820D -> sub_1406C3150                      @ 0x1406C3150 (size=450B, call@0x1406C325C) | 进程控制-快照枚举
+  [XREF] Process32NextW             @ 0x1412D8213 -> ext_ProcList_Snapshot              @ 0x1404C9B10 (size=1431B, call@0x1404C9F01) | 进程控制-快照枚举
+  [XREF] Process32NextW             @ 0x1412D8213 -> sub_140669240                      @ 0x140669240 (size=1227B, call@0x1406693F1) | 进程控制-快照枚举
+  [XREF] Process32NextW             @ 0x1412D8213 -> sub_1406C3150                      @ 0x1406C3150 (size=450B, call@0x1406C32DD) | 进程控制-快照枚举
+  [XREF] QueryFullProcessImageNameW @ 0x14188DA90 -> sub_1405C73A0                      @ 0x1405C73A0 (size=1350B, call@0x1405C7713) | 进程控制-路径查询
+  [XREF] QueryFullProcessImageNameW @ 0x14188DA90 -> sub_140668760                      @ 0x140668760 (size=1139B, call@0x1406689B2) | 进程控制-路径查询
+  [XREF] OpenProcess                @ 0x14188D8A0 -> ext_Proc_OpenProcess               @ 0x1404C7770 (size=4999B, call@0x1404C8608) | 进程控制-打开句柄
+  [XREF] OpenProcess                @ 0x14188D8A0 -> ext_ProcList_Snapshot              @ 0x1404C9B10 (size=1431B, call@0x1404C9D5C) | 进程控制-打开句柄
+  [XREF] OpenProcess                @ 0x14188D8A0 -> sub_1405351C0                      @ 0x1405351C0 (size=1103B, call@0x1405351E9) | 进程控制-打开句柄
+  [XREF] OpenProcess                @ 0x14188D8A0 -> sub_1405C5DA0                      @ 0x1405C5DA0 (size=2703B, call@0x1405C6080) | 进程控制-打开句柄
+  [XREF] OpenProcess                @ 0x14188D8A0 -> sub_1405C73A0                      @ 0x1405C73A0 (size=1350B, call@0x1405C7546) | 进程控制-打开句柄
+  [XREF] OpenProcess                @ 0x14188D8A0 -> sub_140668760                      @ 0x140668760 (size=1139B, call@0x1406687B0) | 进程控制-打开句柄
+  [XREF] OpenProcess                @ 0x14188D8A0 -> sub_140F69640                      @ 0x140F69640 (size=278B, call@0x140F696E3) | 进程控制-打开句柄
+  [XREF] OpenProcess                @ 0x14188D8A0 -> sub_141201760                      @ 0x141201760 (size=469B, call@0x141201799) | 进程控制-打开句柄
+  ... (OpenProcess 共有 10 处交叉引用，完整列表见 .i64)
+  [XREF] TerminateProcess           @ 0x14188D898 -> ext_ProcList_Snapshot              @ 0x1404C9B10 (size=1431B, call@0x1404C9D7B) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x14188D898 -> ext_Proc_Terminate                 @ 0x140565690 (size=786B, call@0x140565850) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x14188D898 -> sub_140569000                      @ 0x140569000 (size=4339B, call@0x140569D2C) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x14188D898 -> sub_140569000                      @ 0x140569000 (size=4339B, call@0x140569F78) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x14188D898 -> sub_1405C5DA0                      @ 0x1405C5DA0 (size=2703B, call@0x1405C630D) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x14188D898 -> sub_141105E20                      @ 0x141105E20 (size=47B, call@0x141105E48) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x14188D898 -> sub_14111A640                      @ 0x14111A640 (size=28B, call@0x14111A654) | 进程控制-终止进程
+  [XREF] TerminateProcess           @ 0x14188D898 -> __raise_securityfailure            @ 0x1417F28A4 (size=52B, call@0x1417F28D1) | 进程控制-终止进程
+  ... (TerminateProcess 共有 10 处交叉引用，完整列表见 .i64)
+  [XREF] CreateProcessW             @ 0x14188D9F8 -> ext_Proc_CreateW                   @ 0x140569000 (size=4339B, call@0x140569753) | 进程控制-启动进程
+  [XREF] CreateProcessW             @ 0x14188D9F8 -> ext_Proc_CreateW                   @ 0x140569000 (size=4339B, call@0x14056985C) | 进程控制-启动进程
+  [XREF] CreateProcessW             @ 0x14188D9F8 -> ext_Proc_CreateW                   @ 0x140569000 (size=4339B, call@0x140569948) | 进程控制-启动进程
+  [XREF] CreateProcessW             @ 0x14188D9F8 -> sub_140597010                      @ 0x140597010 (size=2578B, call@0x14059729A) | 进程控制-启动进程
+  [XREF] CreateProcessW             @ 0x14188D9F8 -> sub_140F79380                      @ 0x140F79380 (size=1195B, call@0x140F7976D) | 进程控制-启动进程
+  [XREF] CreateProcessW             @ 0x14188D9F8 -> sub_14111A2A0                      @ 0x14111A2A0 (size=249B, call@0x14111A315) | 进程控制-启动进程
+  [XREF] CreateProcessAsUserW       @ 0x14188D090 -> ext_Proc_CreateAsUserW             @ 0x140546DC0 (size=1465B, call@0x14054704E) | 进程控制-用户态启动
+  [XREF] CreateProcessAsUserW       @ 0x14188D090 -> sub_14054ADC0                      @ 0x14054ADC0 (size=1465B, call@0x14054B04E) | 进程控制-用户态启动
+  [XREF] CreateProcessAsUserW       @ 0x14188D090 -> sub_140562690                      @ 0x140562690 (size=1465B, call@0x14056291E) | 进程控制-用户态启动
+  [XREF] CreateProcessAsUserW       @ 0x14188D090 -> sub_14057EF60                      @ 0x14057EF60 (size=1189B, call@0x14057F15A) | 进程控制-用户态启动
+  [XREF] CreateProcessAsUserW       @ 0x14188D090 -> sub_1405AB6B0                      @ 0x1405AB6B0 (size=920B, call@0x1405AB8A6) | 进程控制-用户态启动
+
+共自动标注交叉引用: 68 处
+
+【三、关键功能真实反汇编上下文片段】
+
+--- 关键调用上下文: FindFirstFileW -> 函数 ext_FileList_FindFirstW @ 0x14128F9C0 (size=260B, call@0x14128FA38) ---
+  0x000000014128FA0F: test    al, al
+  0x000000014128FA11: jnz     short loc_14128F9F1
+  0x000000014128FA13: mov     edx, 3Ah ; ':'
+  0x000000014128FA18: mov     r8d, 1
+  0x000000014128FA1E: mov     rcx, rbx
+  0x000000014128FA21: call    sub_1410C7AC0
+  0x000000014128FA26: test    al, al
+  0x000000014128FA28: jnz     short loc_14128FA89
+  0x000000014128FA2A: mov     rcx, rbx
+  0x000000014128FA2D: call    sub_1410D1B10
+  0x000000014128FA32: mov     rcx, rax; lpFileName                   ; lpFileName
+  0x000000014128FA35: mov     rdx, rdi; lpFindFileData               ; lpFindFileData
+  0x000000014128FA38: call    cs:FindFirstFileW; [文件管理-目录遍历] 调用 FindFirstFileW: 枚举目录首项(宽字符) ; [文件管理-目录遍历] 调用 FindFirstFileW: 枚举目录首项(宽字符)
+  0x000000014128FA3E: cmp     rax, 0FFFFFFFFFFFFFFFFh
+  0x000000014128FA42: jz      short loc_14128FA89
+  0x000000014128FA44: mov     rcx, rax; hFindFile                    ; hFindFile
+  0x000000014128FA47: call    cs:FindClose
+  0x000000014128FA4D: nop
+  0x000000014128FA4E: mov     rcx, [rbx]
+  0x000000014128FA51: test    rcx, rcx
+  0x000000014128FA54: jz      short loc_14128FA77
+  0x000000014128FA56: mov     eax, 0FFFFFFFFh
+  0x000000014128FA5B: lock xadd [rcx], eax
+  0x000000014128FA5F: cmp     eax, 1
+  0x000000014128FA62: jnz     short loc_14128FA77
+  0x000000014128FA64: mov     edx, 2
+  0x000000014128FA69: mov     r8d, 8
+
+--- 关键调用上下文: FindFirstFileExW -> 函数 ext_FileList_FindFirstExW @ 0x140603C70 (size=1778B, call@0x140603F22) ---
+  0x0000000140603EE6: lea     rdx, [rbp+2D0h+Block]
+  0x0000000140603EEA: lea     rcx, [rbp+2D0h+var_340]
+  0x0000000140603EEE: call    sub_1410CB170
+  0x0000000140603EF3: mov     rdx, [rax+8]
+  0x0000000140603EF7: lea     rcx, unk_141C08FB8
+  0x0000000140603EFE: test    rdx, rdx
+  0x0000000140603F01: cmovnz  rcx, rdx; lpFileName                   ; lpFileName
+  0x0000000140603F05: mov     [rsp+3D0h+dwAdditionalFlags], 2; dwAdditionalFlags ; dwAdditionalFlags
+  0x0000000140603F0D: mov     [rsp+3D0h+lpSearchFilter], 0; lpSearchFilter ; lpSearchFilter
+  0x0000000140603F16: xor     r9d, r9d; fSearchOp                    ; fSearchOp
+  0x0000000140603F19: lea     r8, [rbp+2D0h+FindFileData]; lpFindFileData ; lpFindFileData
+  0x0000000140603F1D: mov     edx, 1; fInfoLevelId                   ; fInfoLevelId
+  0x0000000140603F22: call    cs:FindFirstFileExW; [文件管理-目录遍历] 调用 FindFirstFileExW: 扩展枚举目录首项(宽字符) ; [文件管理-目录遍历] 调用 FindFirstFileExW: 扩展枚举目录首项(宽字符)
+  0x0000000140603F28: mov     r14, rax
+  0x0000000140603F2B: mov     rdx, [rbp+2D0h+Block]
+  0x0000000140603F2F: test    rdx, rdx
+  0x0000000140603F32: jz      short loc_140603F56
+  0x0000000140603F34: mov     ecx, 0FFFFFFFFh
+  0x0000000140603F39: lock xadd [rdx], ecx
+  0x0000000140603F3D: cmp     ecx, 1
+  0x0000000140603F40: jnz     short loc_140603F56
+  0x0000000140603F42: mov     edx, 2
+  0x0000000140603F47: mov     r8d, 8
+  0x0000000140603F4D: mov     rcx, [rbp+2D0h+Block]; Block           ; Block
+  0x0000000140603F51: call    sub_1410B6B20
+  0x0000000140603F56: cmp     r14, 0FFFFFFFFFFFFFFFFh
+  0x0000000140603F5A: jz      loc_14060425D
+
+--- 关键调用上下文: CreateToolhelp32Snapshot -> 函数 ext_ProcList_Snapshot @ 0x1404C9B10 (size=1431B, call@0x1404C9B5D) ---
+  0x00000001404C9B30: sub     rsp, 3A0h
+  0x00000001404C9B37: mov     rax, cs:__security_cookie
+  0x00000001404C9B3E: xor     rax, rsp
+  0x00000001404C9B41: mov     [rbp+2C0h+var_30], rax
+  0x00000001404C9B48: mov     rbx, rcx
+  0x00000001404C9B4B: xor     r15d, r15d
+  0x00000001404C9B4E: mov     r14d, r15d
+  0x00000001404C9B51: mov     [rsp+3C0h+var_370], r15d
+  0x00000001404C9B56: xor     edx, edx; th32ProcessID                ; th32ProcessID
+  0x00000001404C9B58: mov     ecx, 2; dwFlags                        ; dwFlags
+  0x00000001404C9B5D: call    CreateToolhelp32Snapshot; [进程控制-快照枚举] 调用 CreateToolhelp32Snapshot: 创建系统进程快照 ; [进程控制-快照枚举] 调用 CreateToolhelp32Snapshot: 创建系统进程快照
+  0x00000001404C9B62: mov     rdi, rax
+  0x00000001404C9B65: mov     [rbp+2C0h+var_2B0], rax
+  0x00000001404C9B69: dec     rax
+  0x00000001404C9B6C: cmp     rax, 0FFFFFFFFFFFFFFFDh
+  0x00000001404C9B70: ja      loc_1404C9F48
+  0x00000001404C9B76: mov     [rbp+2C0h+pe.dwSize], 238h
+  0x00000001404C9B7D: lea     rdx, [rbp+2C0h+pe]; lppe               ; lppe
+  0x00000001404C9B81: mov     rcx, rdi; hSnapshot                    ; hSnapshot
+  0x00000001404C9B84: call    Process32FirstW; [进程控制-快照枚举] 调用 Process32FirstW: 读取进程快照首项(宽字符) ; [进程控制-快照枚举] 调用 Process32FirstW: 读取进程快照首项(宽字符)
+  0x00000001404C9B89: test    eax, eax
+  0x00000001404C9B8B: jz      loc_1404CA064
+  0x00000001404C9B91: mov     rdx, rbx
+  0x00000001404C9B94: lea     rcx, [rbp+2C0h+var_300]
+  0x00000001404C9B98: call    sub_141131FB0
+
+--- 关键调用上下文: TerminateProcess -> 函数 ext_ProcList_Snapshot @ 0x1404C9B10 (size=1431B, call@0x1404C9D7B) ---
+  0x00000001404C9D46: call    sub_1410CFF00
+  0x00000001404C9D4B: test    al, al
+  0x00000001404C9D4D: jz      loc_1404C9ED2
+  0x00000001404C9D53: mov     r8d, [rbp+2C0h+pe.th32ProcessID]; dwProcessId ; dwProcessId
+  0x00000001404C9D57: xor     edx, edx; bInheritHandle               ; bInheritHandle
+  0x00000001404C9D59: mov     ecx, r14d; dwDesiredAccess             ; dwDesiredAccess
+  0x00000001404C9D5C: call    cs:OpenProcess; [进程控制-打开句柄] 调用 OpenProcess: 按指定权限打开目标进程 ; [进程控制-打开句柄] 调用 OpenProcess: 按指定权限打开目标进程
+  0x00000001404C9D62: mov     rbx, rax
+  0x00000001404C9D65: mov     [rbp+2C0h+var_308], rax
+  0x00000001404C9D69: dec     rax
+  0x00000001404C9D6C: cmp     rax, 0FFFFFFFFFFFFFFFDh
+  0x00000001404C9D70: ja      loc_1404C9EBE
+  0x00000001404C9D76: xor     edx, edx; uExitCode                    ; uExitCode
+  0x00000001404C9D78: mov     rcx, rbx; hProcess                     ; hProcess
+  0x00000001404C9D7B: call    cs:TerminateProcess; [进程控制-终止进程] 调用 TerminateProcess: 强制终止指定进程 ; [进程控制-终止进程] 调用 TerminateProcess: 强制终止指定进程
+  0x00000001404C9D81: test    eax, eax
+  0x00000001404C9D83: jz      loc_1404C9EBE
+  0x00000001404C9D89: mov     ecx, r14d
+  0x00000001404C9D8C: call    sub_14065B720
+  0x00000001404C9D91: test    al, al
+  0x00000001404C9D93: jz      loc_1404C9EAA
+  0x00000001404C9D99: mov     [rbp+2C0h+var_2C0], r12
+  0x00000001404C9D9D: mov     [rbp+2C0h+var_2B8], 2Ch ; ','
+  0x00000001404C9DA5: lea     rax, aEAspiaReleaseS_10; "E:\\aspia-release-src\\source\\host\\wi"...
+  0x00000001404C9DAC: mov     [rsp+3C0h+var_350], rax
+
+--- 关键调用上下文: OpenProcess -> 函数 ext_Proc_OpenProcess @ 0x1404C7770 (size=4999B, call@0x1404C8608) ---
+  0x00000001404C85D4: inc     dword ptr [rcx+28h]
+  0x00000001404C85D7: lea     rcx, [rbp+260h+var_2E0]
+  0x00000001404C85DB: call    sub_141104EE0
+  0x00000001404C85E0: nop
+  0x00000001404C85E1: bt      r14d, 9
+  0x00000001404C85E6: jnb     loc_1404C89DF
+  0x00000001404C85EC: lea     rcx, [rbp+260h+Block]
+  0x00000001404C85F0: call    sub_1406594E0
+  0x00000001404C85F5: jmp     loc_1404C89DF
+  0x00000001404C85FA: mov     r8d, [rbp+260h+dwProcessId+0Ch]; dwProcessId ; dwProcessId
+  0x00000001404C8601: xor     edx, edx; bInheritHandle               ; bInheritHandle
+  0x00000001404C8603: mov     ecx, 100000h; dwDesiredAccess          ; dwDesiredAccess
+  0x00000001404C8608: call    cs:OpenProcess; [进程控制-打开句柄] 调用 OpenProcess: 按指定权限打开目标进程 ; [进程控制-打开句柄] 调用 OpenProcess: 按指定权限打开目标进程
+  0x00000001404C860E: mov     rdi, rax
+  0x00000001404C8611: mov     [rbp+260h+var_2D0], rax
+  0x00000001404C8615: dec     rax
+  0x00000001404C8618: cmp     rax, 0FFFFFFFFFFFFFFFDh
+  0x00000001404C861C: ja      loc_1404C8874
+  0x00000001404C8622: xorps   xmm0, xmm0
+  0x00000001404C8625: movdqu  xmmword ptr [rbp+260h+Block], xmm0
+  0x00000001404C862A: mov     [rbp+260h+var_290], r15
+  0x00000001404C862E: lea     rdx, [rbp+260h+var_1B0]
+  0x00000001404C8635: lea     rcx, [rbp+260h+var_250]
+  0x00000001404C8639: call    sub_141131FB0
+  0x00000001404C863E: nop
