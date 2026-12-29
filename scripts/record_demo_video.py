@@ -67,8 +67,9 @@ def load_cn_font(size: int):
 
 
 class ScreenRecorder:
-    def __init__(self, out_path: Path, fps: int = 12, target_w: int = 1600, target_h: int = 900):
+    def __init__(self, out_path: Path, monitor_index: int = 2, fps: int = 12, target_w: int = 1600, target_h: int = 992):
         self.out_path = out_path
+        self.monitor_index = monitor_index
         self.fps = fps
         self.target_w = target_w
         self.target_h = target_h
@@ -77,7 +78,7 @@ class ScreenRecorder:
         self._caption = "准备启动三端实验环境..."
         self._thread = None
         self.frames = 0
-        self._font = load_cn_font(26)
+        self._font = load_cn_font(28)
 
     def set_caption(self, text: str):
         with self._lock:
@@ -104,8 +105,9 @@ class ScreenRecorder:
         )
         interval = 1.0 / self.fps
         try:
-            with mss.mss() as sct:
-                mon = sct.monitors[1]
+            with mss.MSS() as sct:
+                idx = self.monitor_index if len(sct.monitors) > self.monitor_index else 1
+                mon = sct.monitors[idx]
                 while not self._stop.is_set():
                     t0 = time.perf_counter()
                     raw = sct.grab(mon)
@@ -157,7 +159,9 @@ def find_window_by_class(class_name: str, pid: int | None = None, timeout: float
 
 
 def click_dlg_button(parent_hwnd: int, ctrl_id: int):
-    btn = user32.GetDlgItem(parent_hwnd, ctrl_id)
+    if not parent_hwnd or not user32.IsWindowVisible(parent_hwnd):
+        return
+    btn = user32.GetDlgItem(parent_hwnd, ctrl_id) or 0
     wparam = (BN_CLICKED << 16) | (ctrl_id & 0xFFFF)
     user32.PostMessageW(parent_hwnd, WM_COMMAND, wparam, btn)
 
@@ -191,6 +195,27 @@ def run_cli_in_window(port: int, cmds: list[str], cwd: Path) -> str:
     return out.decode("utf-8", errors="replace")
 
 
+def minimize_all_windows():
+    """最小化当前所有无关窗口，露出纯净 Windows 桌面背景。"""
+    subprocess.run(
+        ["powershell", "-NoProfile", "-Command", "(New-Object -ComObject Shell.Application).MinimizeAll()"],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    time.sleep(0.8)
+
+
+def restore_all_windows():
+    """录制完成后恢复原先最小化的窗口。"""
+    subprocess.run(
+        ["powershell", "-NoProfile", "-Command", "(New-Object -ComObject Shell.Application).UndoMinimizeALL()"],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def main():
     if WORK_DIR.exists():
         shutil.rmtree(WORK_DIR)
@@ -209,7 +234,13 @@ def main():
     src_file.write_bytes(b"NEW_UPLOADED_PAYLOAD_V2_20261229\n")
     dst_file.write_bytes(b"ORIGINAL_TARGET_CONTENT_KEEP_SAFE\n")
 
-    rec = ScreenRecorder(OUT_MP4, fps=12, target_w=1600, target_h=900)
+    # 选择副屏（如存在）作为纯净录制画布，完全不打扰主屏工作窗口
+    with mss.MSS() as sct:
+        use_idx = 2 if len(sct.monitors) > 2 else 1
+        mon = sct.monitors[use_idx]
+        ox, oy = mon["left"], mon["top"]
+
+    rec = ScreenRecorder(OUT_MP4, monitor_index=use_idx, fps=12, target_w=1600, target_h=992)
     rec.start()
 
     agent = guard = ctrl_gui = None
@@ -235,25 +266,23 @@ def main():
         hwnd_guard = find_window_by_class("SecGuardMainClass", guard.pid)
         hwnd_gui = find_window_by_class("SecControllerGuiClass", ctrl_gui.pid)
 
-        # 整齐排布三端主窗口于桌面可见区域（适应 2560x1440 / 1920x1080）
+        # 将三端主窗口整齐排布在副屏纯净桌面中
         if hwnd_agent:
             user32.ShowWindow(hwnd_agent, SW_RESTORE)
-            user32.MoveWindow(hwnd_agent, 40, 80, 920, 540, True)
+            user32.MoveWindow(hwnd_agent, ox + 60, oy + 95, 1180, 620, True)
         if hwnd_guard:
             user32.ShowWindow(hwnd_guard, SW_RESTORE)
-            user32.MoveWindow(hwnd_guard, 1000, 80, 960, 540, True)
+            user32.MoveWindow(hwnd_guard, ox + 1290, oy + 95, 1210, 620, True)
         if hwnd_gui:
             user32.ShowWindow(hwnd_gui, SW_RESTORE)
-            user32.MoveWindow(hwnd_gui, 460, 650, 980, 720, True)
-            user32.SetForegroundWindow(hwnd_gui)
-        time.sleep(2.0)
+            user32.MoveWindow(hwnd_gui, ox + 710, oy + 755, 1140, 770, True)
+        time.sleep(2.2)
 
         rec.set_caption("【演示 2/6】管理端发起正向连接 -> 被管理端弹出明示授权窗口（分区展示真实来源 IP 与自填信息）")
         click_dlg_button(hwnd_gui, 5005)  # 发起连接
         hwnd_consent = find_window_by_class("SecAgentConsentClass", agent.pid, timeout=6.0)
         if hwnd_consent:
-            user32.MoveWindow(hwnd_consent, 720, 320, 620, 310, True)
-            user32.SetForegroundWindow(hwnd_consent)
+            user32.MoveWindow(hwnd_consent, ox + 900, oy + 460, 760, 360, True)
         time.sleep(3.0)
 
         rec.set_caption("【演示 2/6】用户点击【允许管理】-> Agent 常驻【正被管理】状态并显示连接四元组")
@@ -265,8 +294,7 @@ def main():
         click_dlg_button(hwnd_gui, 5012)  # 浏览目录
         hwnd_gpop1 = find_window_by_class("SecGuardPopupClass", guard.pid, timeout=6.0)
         if hwnd_gpop1:
-            user32.MoveWindow(hwnd_gpop1, 700, 300, 660, 360, True)
-            user32.SetForegroundWindow(hwnd_gpop1)
+            user32.MoveWindow(hwnd_gpop1, ox + 880, oy + 440, 800, 420, True)
         time.sleep(2.8)
         if hwnd_gpop1:
             click_dlg_button(hwnd_gpop1, 2005)  # 拒绝
@@ -276,8 +304,7 @@ def main():
         click_dlg_button(hwnd_gui, 5012)
         hwnd_gpop2 = find_window_by_class("SecGuardPopupClass", guard.pid, timeout=6.0)
         if hwnd_gpop2:
-            user32.MoveWindow(hwnd_gpop2, 700, 300, 660, 360, True)
-            user32.SetForegroundWindow(hwnd_gpop2)
+            user32.MoveWindow(hwnd_gpop2, ox + 880, oy + 440, 800, 420, True)
         time.sleep(2.2)
         if hwnd_gpop2:
             click_dlg_button(hwnd_gpop2, 2004)  # 允许
@@ -289,8 +316,7 @@ def main():
         click_dlg_button(hwnd_gui, 5030)  # 刷新进程列表
         hwnd_gpop3 = find_window_by_class("SecGuardPopupClass", guard.pid, timeout=6.0)
         if hwnd_gpop3:
-            user32.MoveWindow(hwnd_gpop3, 700, 300, 660, 360, True)
-            user32.SetForegroundWindow(hwnd_gpop3)
+            user32.MoveWindow(hwnd_gpop3, ox + 880, oy + 440, 800, 420, True)
         time.sleep(2.0)
         if hwnd_gpop3:
             click_dlg_button(hwnd_gpop3, 2004)  # 允许
@@ -327,9 +353,9 @@ def main():
         ha = find_window_by_class("SecAgentMainClass", agent_v2.pid)
         hg = find_window_by_class("SecGuardMainClass", guard_v1.pid)
         if ha:
-            user32.MoveWindow(ha, 80, 120, 920, 560, True)
+            user32.MoveWindow(ha, ox + 80, oy + 260, 1160, 720, True)
         if hg:
-            user32.MoveWindow(hg, 1040, 120, 940, 560, True)
+            user32.MoveWindow(hg, ox + 1300, oy + 260, 1180, 720, True)
         time.sleep(1.2)
         run_cli_in_window(19850, [f'upload "{src_file}" "{dst_file}"', "ping"], WORK_DIR)
         h_after_v1 = sha256_short(dst_file)
@@ -357,9 +383,9 @@ def main():
         ha = find_window_by_class("SecAgentMainClass", agent_v2.pid)
         hg = find_window_by_class("SecGuardMainClass", guard_v2.pid)
         if ha:
-            user32.MoveWindow(ha, 80, 120, 920, 560, True)
+            user32.MoveWindow(ha, ox + 80, oy + 260, 1160, 720, True)
         if hg:
-            user32.MoveWindow(hg, 1040, 120, 940, 560, True)
+            user32.MoveWindow(hg, ox + 1300, oy + 260, 1180, 720, True)
         time.sleep(1.2)
         run_cli_in_window(19851, [f'upload "{src_file}" "{dst_file}"', f'screen "{WORK_DIR / "blocked.jpg"}"', "ping"], WORK_DIR)
         h_after_v2 = sha256_short(dst_file)
