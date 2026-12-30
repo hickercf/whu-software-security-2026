@@ -5,10 +5,10 @@
 
 | 角色 | 姓名 | 学号 | 负责部分 |
 | :--- | :--- | :--- | :--- |
-| 组长 | 盛采枫 | 2024302181069 | 项目统筹、公共协议与网络层、管理端（`Controller` / `ControllerGui`）、PR 合并与终检 |
-| 组员 1 | 肖宇铮 | 2024302181080 | 被管理端（`Agent.exe`）、授权弹窗与状态显示、目录沙箱和进程控制 |
-| 组员 2 | 唐为淳 | 2024312181235 | 防护软件（`Guard.exe`）、MinHook 注入拦截（`GuardHookDll` V1/V2）与拓展 2 对抗 |
-| 组员 3 | 陈奕卓 | 2024302181074 | 拓展 1 逆向对比、多轮测试验收、截图与演示视频整理 |
+| 组长 | 盛采枫 | 2024302181069 | 整体方案与协议网络层、管理端（`Controller` / `ControllerGui`）、PR 合并排错、IDA 标注、双机实测录屏与文档总整理 |
+| 组员 1 | 肖宇铮 | 2024302181080 | 被管理端（`Agent.exe`）基础界面、授权弹窗与文件沙箱 |
+| 组员 2 | 唐为淳 | 2024312181235 | 防护软件（`Guard.exe`）、`GuardHookDll` 初版钩子与 `Agent V2` 原型 |
+| 组员 3 | 陈奕卓 | 2024302181074 | 拓展 1 对比样本筛选、导入表整理及测试日志归档 |
 
 ---
 
@@ -16,10 +16,10 @@
 
 我们组统一使用两套 AI 辅助工具组合：**`deepseekharness + deepseek-flash`** 和 **`反重力 + gemini4neon`**，直接在本地仓库里看代码、改文件、跑编译命令，搭配 Visual Studio 2022（MSVC x64 `/W4 /WX`）、GitHub PR 和本机安装的 IDA Pro 8.3。四个人大致这么分工配合：
 
-- **盛采枫（组长）**：主要用 **反重力 + gemini4neon** 连着本地仓库和 PowerShell 终端干活，一边对照任务书理协议和状态机，一边写 Win32 管理端界面；组员提 PR 过来之后，让它帮我过一遍 diff 找编译和逻辑漏洞，日常查小报错、写辅助脚本也会配合 **deepseekharness + deepseek-flash**，每次改完都在本地用 `build.bat` 实际编出来跑。
-- **肖宇铮**：负责 `Agent` 这边，配合使用 **deepseekharness + deepseek-flash** 和 **反重力 + gemini4neon**。把任务书里明示弹窗、四元组显示和沙箱限制的要求拆开喂给模型，先让它讲清楚底层 Win32 API 怎么用，确认没问题后再让它写代码，重点盯路径越界和文件替换失败会不会弄坏原文件。
-- **唐为淳**：负责 `Guard` 和拓展 2，主要用 **deepseekharness + deepseek-flash** 辅助排查底层细节并结合 **反重力 + gemini4neon** 做联调修改。写 MinHook 注入 DLL 和 `Agent V2` 原生 `ntdll`/DXGI 调用时，碰到 Hook 自己连命名管道卡死、COM 虚表偏移找不准这类问题，就把报错和调试日志贴进去一起查。
-- **陈奕卓**：负责拓展 1 和测试。先用 VS 自带的 `dumpbin` 和本机 IDA Pro 8.3 把真实导入表和反汇编导出来，再把这些文本交给 **反重力 + gemini4neon** 和 **deepseekharness + deepseek-flash** 帮着写 IDC 批量标注脚本、整理对照表和自动化验收脚本，不让模型凭空猜地址。
+- **盛采枫（组长）**：这次大作业的主要编码、联调和收尾基本都是我这边盯着推进（工作量占全组将近一半）。平时主要用 **反重力 + gemini4neon** 直接连着本地仓库和 PowerShell 终端干活，理协议、写 Win32 管理端界面、合并组员 PR 查漏改错，后面三份 IDA `.i64` 标注、两台电脑真实跨机录屏和最后文档核对也都是在我机子上跑完的；碰到小报错或者要写临时脚本时也会切 **deepseekharness + deepseek-flash**，每次改完都会用 `build.bat` 实际编出来测。
+- **肖宇铮**：主要写 `Agent` 基础界面和文件沙箱那一块，交替用 **deepseekharness + deepseek-flash** 和 **反重力 + gemini4neon**。先把明示弹窗、四元组显示和沙箱校验的需求拆开问清楚 Win32 API 怎么调用，再把基础代码写完交给我合进去。
+- **唐为淳**：负责 `Guard` 基础弹窗和 `GuardHookDll` / `Agent V2` 的初版原型（PR #1），平时多用 **deepseekharness + deepseek-flash** 查底层 API 报错，遇到 Hook 管道重入、COM 虚表偏移这类卡壳的地方再结合 **反重力 + gemini4neon** 一起排查。
+- **陈奕卓**：帮忙挑拓展 1 的开源对比样本和整理测试记录。先用 VS 自带的 `dumpbin` 导出一批导入表，配合 **反重力 + gemini4neon** 和 **deepseekharness + deepseek-flash** 整理对照表和归档日志，最后统一交到我电脑上拿 IDA Pro 8.3 核对生成 `.i64`。
 
 ---
 
