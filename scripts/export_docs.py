@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-将 docs/ 与 reverse_analysis/ 中的 Markdown 交付文档批量转换为高颜值排版规范的 .docx 文件：
-- 统一 A4 规范边距、页眉与动态页码页脚；
-- 深海军蓝层级标题（一级标题带浅蓝微底纹与左侧蓝条，keep_with_next 防孤行）；
-- 专业斑马纹表格（深蓝表头白字加粗、跨页重复表头、禁止行内跨页撕裂、单元格内边距）；
+将 docs/ 与 reverse_analysis/ 中的 Markdown 交付文档批量转换为规范的纯黑宋体 .docx 文件：
+- 统一 A4 规范边距、宋体页眉与居中页码页脚；
+- 全文纯黑字体（宋体），层级标题加粗清晰、keep_with_next 防孤行；
+- 标准黑线网格表格（浅灰表头黑字加粗、跨页重复表头、禁止行内跨页撕裂、智能比例列宽）；
 - 自动将 Mermaid 代码块替换为高清抗锯齿 PNG 流程图，并为所有图片提供居中排版与规范图注；
-- 代码块（汇编/日志）带浅灰底纹框与 Consolas 等宽字体，引用块带左侧蓝条卡片样式。
+- 代码块带细灰边框、纯黑等宽对齐显示，无花哨彩色装饰。
 """
 
 import re
@@ -23,16 +23,17 @@ OUT_DIR = ROOT / "docs" / "deliverables"
 FIG_DIR = ROOT / "docs" / "figures"
 
 
-def set_run_font(run, name="Microsoft YaHei", size_pt=10.5, bold=False, italic=False, color_rgb=None):
-    run.font.name = name
+def set_run_font(run, name="宋体", size_pt=10.5, bold=False, italic=False, color_rgb=(0x00, 0x00, 0x00), ascii_name=None):
+    ascii_font = ascii_name or name
+    run.font.name = ascii_font
     rPr = run._element.get_or_add_rPr()
     rFonts = rPr.find(qn("w:rFonts"))
     if rFonts is None:
         rFonts = OxmlElement("w:rFonts")
         rPr.insert(0, rFonts)
     rFonts.set(qn("w:eastAsia"), name)
-    rFonts.set(qn("w:ascii"), name)
-    rFonts.set(qn("w:hAnsi"), name)
+    rFonts.set(qn("w:ascii"), ascii_font)
+    rFonts.set(qn("w:hAnsi"), ascii_font)
     run.font.size = Pt(size_pt)
     run.bold = bold
     run.italic = italic
@@ -83,16 +84,16 @@ def set_cell_margins(cell, top=80, bottom=80, left=110, right=110):
     tcPr.append(tcMar)
 
 
-def set_table_borders(table, color="CBD5E1"):
+def set_table_borders(table, color="000000"):
     tblPr = table._tbl.tblPr
     borders = parse_xml(
         f'<w:tblBorders {nsdecls("w")}>'
         f'<w:top w:val="single" w:sz="6" w:space="0" w:color="{color}"/>'
-        f'<w:bottom w:val="single" w:sz="8" w:space="0" w:color="1F4E79"/>'
-        f'<w:left w:val="none"/>'
-        f'<w:right w:val="none"/>'
+        f'<w:bottom w:val="single" w:sz="6" w:space="0" w:color="{color}"/>'
+        f'<w:left w:val="single" w:sz="4" w:space="0" w:color="{color}"/>'
+        f'<w:right w:val="single" w:sz="4" w:space="0" w:color="{color}"/>'
         f'<w:insideH w:val="single" w:sz="4" w:space="0" w:color="{color}"/>'
-        f'<w:insideV w:val="single" w:sz="4" w:space="0" w:color="E2E8F0"/>'
+        f'<w:insideV w:val="single" w:sz="4" w:space="0" w:color="{color}"/>'
         f"</w:tblBorders>"
     )
     tblPr.append(borders)
@@ -118,12 +119,14 @@ def setup_document(doc: Document):
     sec.left_margin = Cm(2.3)
     sec.right_margin = Cm(2.3)
 
-    # 正文基础样式
+    # 正文基础样式（纯黑宋体）
     normal = doc.styles["Normal"]
-    normal.font.name = "Microsoft YaHei"
-    normal._element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
+    normal.font.name = "宋体"
+    normal._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+    normal._element.rPr.rFonts.set(qn("w:ascii"), "宋体")
+    normal._element.rPr.rFonts.set(qn("w:hAnsi"), "宋体")
     normal.font.size = Pt(10.5)
-    normal.font.color.rgb = RGBColor(0x1E, 0x29, 0x3B)
+    normal.font.color.rgb = RGBColor(0x00, 0x00, 0x00)
     normal.paragraph_format.line_spacing = 1.25
     normal.paragraph_format.space_after = Pt(5)
 
@@ -132,23 +135,23 @@ def setup_document(doc: Document):
     hp = header.paragraphs[0]
     hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     hr = hp.add_run("武汉大学 2026 年秋《软件安全》课程大作业 · 第 11 组")
-    set_run_font(hr, size_pt=8.5, color_rgb=(0x64, 0x74, 0x8B))
-    set_para_shading_and_border(hp, bottom_color="CBD5E1", bottom_sz="4")
+    set_run_font(hr, size_pt=8.5, color_rgb=(0x00, 0x00, 0x00))
+    set_para_shading_and_border(hp, bottom_color="000000", bottom_sz="4")
 
     # 页脚居中页码
     footer = sec.footer
     fp = footer.paragraphs[0]
     fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
     r1 = fp.add_run("第 ")
-    set_run_font(r1, size_pt=8.5, color_rgb=(0x64, 0x74, 0x8B))
+    set_run_font(r1, size_pt=8.5, color_rgb=(0x00, 0x00, 0x00))
     r_pg = fp.add_run()
-    set_run_font(r_pg, size_pt=8.5, color_rgb=(0x64, 0x74, 0x8B))
+    set_run_font(r_pg, size_pt=8.5, color_rgb=(0x00, 0x00, 0x00))
     add_page_number_field(r_pg)
     r2 = fp.add_run(" 页")
-    set_run_font(r2, size_pt=8.5, color_rgb=(0x64, 0x74, 0x8B))
+    set_run_font(r2, size_pt=8.5, color_rgb=(0x00, 0x00, 0x00))
 
 
-def add_rich_runs(para, text: str, base_size=10.5, base_color=(0x1E, 0x29, 0x3B)):
+def add_rich_runs(para, text: str, base_size=10.5, base_color=(0x00, 0x00, 0x00)):
     """解析行内粗体 (**...**，支持内部含通配符 *)、行内代码 (`...`) 与 Markdown 链接 ([label](url))。"""
     text = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", text)
     pattern = re.compile(r"(\*\*(?:(?!\*\*).)+\*\*|`[^`]+`)")
@@ -161,10 +164,10 @@ def add_rich_runs(para, text: str, base_size=10.5, base_color=(0x1E, 0x29, 0x3B)
         if tok.startswith("**") and tok.endswith("**"):
             inner = tok[2:-2].replace("`", "")
             r = para.add_run(inner)
-            set_run_font(r, size_pt=base_size, bold=True, color_rgb=(0x0F, 0x17, 0x2A))
+            set_run_font(r, size_pt=base_size, bold=True, color_rgb=(0x00, 0x00, 0x00))
         elif tok.startswith("`") and tok.endswith("`"):
             r = para.add_run(tok[1:-1])
-            set_run_font(r, name="Consolas", size_pt=max(8.5, base_size - 1.0), color_rgb=(0x1D, 0x4E, 0xD8))
+            set_run_font(r, name="宋体", size_pt=base_size, color_rgb=(0x00, 0x00, 0x00))
         pos = m.end()
     if pos < len(text):
         r = para.add_run(text[pos:])
@@ -234,14 +237,12 @@ def flush_table(doc: Document, rows: list[list[str]]):
             p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.15
             if r_idx == 0:
-                set_cell_shading(cell, "1F4E79")
+                set_cell_shading(cell, "F2F2F2")
                 clean = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", val).replace("**", "").replace("`", "")
                 r = p.add_run(clean)
-                set_run_font(r, size_pt=9.5, bold=True, color_rgb=(0xFF, 0xFF, 0xFF))
+                set_run_font(r, size_pt=9.5, bold=True, color_rgb=(0x00, 0x00, 0x00))
             else:
-                if r_idx % 2 == 0:
-                    set_cell_shading(cell, "F8FAFC")
-                add_rich_runs(p, val, base_size=9.2, base_color=(0x1E, 0x29, 0x3B))
+                add_rich_runs(p, val, base_size=9.2, base_color=(0x00, 0x00, 0x00))
 
     spacer = doc.add_paragraph()
     spacer.paragraph_format.space_before = Pt(0)
@@ -263,7 +264,7 @@ def add_centered_image(doc: Document, img_path: Path, caption: str, width_inches
     p_cap.paragraph_format.space_before = Pt(0)
     p_cap.paragraph_format.space_after = Pt(10)
     r = p_cap.add_run(caption)
-    set_run_font(r, size_pt=9.0, bold=True, color_rgb=(0x47, 0x55, 0x69))
+    set_run_font(r, size_pt=9.0, bold=False, color_rgb=(0x00, 0x00, 0x00))
 
 
 def md_to_docx(
@@ -298,11 +299,11 @@ def md_to_docx(
             p.paragraph_format.space_before = Pt(4)
             p.paragraph_format.space_after = Pt(8)
             p.paragraph_format.line_spacing = 1.25
-            set_para_shading_and_border(p, fill_hex="F1F5F9", left_color="2563EB", left_sz="18")
+            set_para_shading_and_border(p, fill_hex="F7F7F7", left_color="808080", left_sz="12")
             for idx, ql in enumerate(quote_lines):
                 if idx > 0:
                     p.add_run("\n")
-                add_rich_runs(p, ql, base_size=9.5, base_color=(0x33, 0x41, 0x55))
+                add_rich_runs(p, ql, base_size=9.5, base_color=(0x00, 0x00, 0x00))
             quote_lines = []
 
     for raw in lines:
@@ -328,9 +329,9 @@ def md_to_docx(
                     p.paragraph_format.space_before = Pt(4)
                     p.paragraph_format.space_after = Pt(8)
                     p.paragraph_format.line_spacing = 1.08
-                    set_para_shading_and_border(p, fill_hex="F8FAFC", left_color="475569", left_sz="12", box_color="E2E8F0")
+                    set_para_shading_and_border(p, fill_hex="FAFAFA", left_color="808080", left_sz="8", box_color="BFBFBF")
                     run = p.add_run("\n".join(code_lines))
-                    set_run_font(run, name="Consolas", size_pt=8.2, color_rgb=(0x1E, 0x29, 0x3B))
+                    set_run_font(run, name="宋体", ascii_name="宋体", size_pt=8.5, color_rgb=(0x00, 0x00, 0x00))
                 code_lang = ""
             continue
 
@@ -367,31 +368,29 @@ def md_to_docx(
             p.paragraph_format.space_before = Pt(4)
             p.paragraph_format.space_after = Pt(12)
             p.paragraph_format.keep_with_next = True
-            set_para_shading_and_border(p, bottom_color="1B365D", bottom_sz="12")
             r = p.add_run(line[2:].strip().replace("`", ""))
-            set_run_font(r, size_pt=17.5, bold=True, color_rgb=(0x1B, 0x36, 0x5D))
+            set_run_font(r, size_pt=16.5, bold=True, color_rgb=(0x00, 0x00, 0x00))
         elif line.startswith("## "):
             p = doc.add_paragraph()
             p.paragraph_format.space_before = Pt(12)
             p.paragraph_format.space_after = Pt(5)
             p.paragraph_format.keep_with_next = True
-            set_para_shading_and_border(p, fill_hex="EEF4FA", left_color="1F4E79", left_sz="24")
-            r = p.add_run(" " + line[3:].strip().replace("`", ""))
-            set_run_font(r, size_pt=13.0, bold=True, color_rgb=(0x1B, 0x36, 0x5D))
+            r = p.add_run(line[3:].strip().replace("`", ""))
+            set_run_font(r, size_pt=13.0, bold=True, color_rgb=(0x00, 0x00, 0x00))
         elif line.startswith("### "):
             p = doc.add_paragraph()
             p.paragraph_format.space_before = Pt(8)
             p.paragraph_format.space_after = Pt(3.5)
             p.paragraph_format.keep_with_next = True
             r = p.add_run(line[4:].strip().replace("`", ""))
-            set_run_font(r, size_pt=11.2, bold=True, color_rgb=(0x1F, 0x4E, 0x79))
+            set_run_font(r, size_pt=11.5, bold=True, color_rgb=(0x00, 0x00, 0x00))
         elif line.startswith("#### "):
             p = doc.add_paragraph()
             p.paragraph_format.space_before = Pt(6)
             p.paragraph_format.space_after = Pt(3)
             p.paragraph_format.keep_with_next = True
             r = p.add_run(line[5:].strip().replace("`", ""))
-            set_run_font(r, size_pt=10.5, bold=True, color_rgb=(0x2B, 0x5B, 0x84))
+            set_run_font(r, size_pt=10.5, bold=True, color_rgb=(0x00, 0x00, 0x00))
         elif re.match(r"^(\s*)-\s+(.*)$", line):
             m_li = re.match(r"^(\s*)-\s+(.*)$", line)
             is_sub = len(m_li.group(1)) >= 2
@@ -403,7 +402,7 @@ def md_to_docx(
             p.paragraph_format.space_after = Pt(3.5)
             bullet = "◦  " if is_sub else "•  "
             rb = p.add_run(bullet)
-            set_run_font(rb, size_pt=10.0, bold=True, color_rgb=(0x1F, 0x4E, 0x79))
+            set_run_font(rb, size_pt=10.0, bold=False, color_rgb=(0x00, 0x00, 0x00))
             add_rich_runs(p, content, base_size=10.2)
         elif re.match(r"^\d+\.\s+", line):
             p = doc.add_paragraph()
@@ -426,9 +425,8 @@ def md_to_docx(
         p.paragraph_format.space_before = Pt(14)
         p.paragraph_format.space_after = Pt(6)
         p.paragraph_format.keep_with_next = True
-        set_para_shading_and_border(p, fill_hex="EEF4FA", left_color="1F4E79", left_sz="24")
-        r = p.add_run(" 附录：关键实机验收界面截图")
-        set_run_font(r, size_pt=13.0, bold=True, color_rgb=(0x1B, 0x36, 0x5D))
+        r = p.add_run("附录：关键实机验收界面截图")
+        set_run_font(r, size_pt=13.0, bold=True, color_rgb=(0x00, 0x00, 0x00))
         for caption, img_path in extra_images:
             add_centered_image(doc, img_path, caption, width_inches=5.7)
 
